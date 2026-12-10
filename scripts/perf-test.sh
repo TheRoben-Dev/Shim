@@ -2,7 +2,8 @@
 # Shim viewport performance test: runs the 200k-triangle test once per Linux
 # render mode and collects the reports into one Markdown file to paste back.
 #
-#   scripts/perf-test.sh                 # uses ./target/release/shim, or `shim` on PATH
+#   scripts/perf-test.sh                 # ./target/release/shim, `shim` on PATH, or downloads
+#                                        # the latest prebuilt Linux binary into ~/.cache/shim
 #   SHIM_BIN=/path/to/shim scripts/perf-test.sh
 #   MODES="gpu compat" TRIS=500000 SECONDS_PER_SCENE=8 scripts/perf-test.sh
 #
@@ -11,15 +12,59 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
+repo="TheRoben-Dev/Shim"
+
+# WebKitGTK 4.1 is the one runtime dependency of the Linux binary.
+have_webkit() {
+  ldconfig -p 2>/dev/null | grep -q 'libwebkit2gtk-4.1.so.0' && return 0
+  command -v pacman >/dev/null && pacman -Q webkit2gtk-4.1 >/dev/null 2>&1
+}
+
+# Fetches the newest release's plain Linux binary into ~/.cache/shim.
+download() {
+  command -v curl >/dev/null || { echo "curl is needed to download Shim." >&2; return 1; }
+  local api url dir
+  api="$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=5")" || return 1
+  url="$(printf '%s' "$api" | grep -o '"browser_download_url": *"[^"]*linux-x86_64\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+  [[ -n "$url" ]] || { echo "No prebuilt Linux binary in the releases yet." >&2; return 1; }
+  dir="${XDG_CACHE_HOME:-$HOME/.cache}/shim/$(basename "$url" .tar.gz)"
+  if [[ ! -x "$dir/shim" ]]; then
+    echo "Downloading $url" >&2
+    mkdir -p "$dir"
+    curl -fsSL "$url" | tar xz -C "$dir" --strip-components=1 || return 1
+  fi
+  printf '%s\n' "$dir/shim"
+}
+
+if [[ "$(uname -m)" != "x86_64" && -z "${SHIM_BIN:-}" ]]; then
+  echo "Prebuilt binaries are x86_64 only; build from source and set SHIM_BIN." >&2
+fi
+
+if ! have_webkit; then
+  echo "WebKitGTK 4.1 isn't installed. On Arch: sudo pacman -S --needed webkit2gtk-4.1" >&2
+  exit 1
+fi
+
 bin="${SHIM_BIN:-}"
 if [[ -z "$bin" ]]; then
   if [[ -x "$here/target/release/shim" ]]; then bin="$here/target/release/shim"
   elif command -v shim >/dev/null; then bin="$(command -v shim)"
+  elif bin="$(download)"; then :
   else
-    echo "No Shim binary found. Build it with 'pnpm install && pnpm tauri build --no-bundle', or set SHIM_BIN." >&2
+    echo >&2
+    echo "No Shim binary found and none could be downloaded. To build one from this checkout:" >&2
+    missing=()
+    for t in cargo node pnpm; do command -v "$t" >/dev/null || missing+=("$t"); done
+    if ((${#missing[@]})); then
+      echo "  missing: ${missing[*]}" >&2
+      echo "  Arch: sudo pacman -S --needed rust nodejs pnpm base-devel webkit2gtk-4.1" >&2
+    fi
+    echo "  then:  pnpm install && pnpm tauri build --no-bundle && scripts/perf-test.sh" >&2
     exit 1
   fi
 fi
+echo "Using $bin"
+command -v glxinfo >/dev/null || echo "Tip: install mesa-utils so the report can name your GPU." >&2
 
 modes=(${MODES:-auto gpu compat})
 tris="${TRIS:-200000}"

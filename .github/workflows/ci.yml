@@ -117,7 +117,8 @@ jobs:
 
   release:
     name: Prerelease
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publish whatever built: a stuck macOS runner shouldn't hold back the Linux binary.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:

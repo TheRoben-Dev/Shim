@@ -8,9 +8,16 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 
 The risk for this stack is WebGL speed in WebKitGTK on Linux. The test answers it on your machine: it orbits a 200,000-triangle part, times every frame, and gives PASS, WARN or FAIL against your display's refresh rate.
 
-**On Arch / KDE (measures your system WebKitGTK):**
+**Quickest, no build (Arch / KDE, x86_64):** downloads the latest prebuilt binary, which uses your system WebKitGTK:
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/claude/project-thread-qzyl8v/scripts/perf-test.sh | bash
+```
+
+**Or build from source:**
+
+```sh
+sudo pacman -S --needed rust nodejs pnpm base-devel webkit2gtk-4.1 mesa-utils
 git clone https://github.com/TheRoben-Dev/Shim && cd Shim
 pnpm install && pnpm tauri build --no-bundle     # needs rust, nodejs, pnpm, webkit2gtk-4.1
 scripts/perf-test.sh                             # runs auto, gpu and compat; ~2 min
