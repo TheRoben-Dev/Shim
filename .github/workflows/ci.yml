@@ -78,6 +78,8 @@ jobs:
             os: macos-latest
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.checks.outputs.version }}
     steps:
@@ -126,28 +128,13 @@ jobs:
           name: shim-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
-
-  release:
-    name: Publish test build
-    # Publish whatever built: a stuck macOS runner shouldn't hold back Linux.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.result == 'success' }}
-    needs: [checks, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.checks.outputs.version }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish
+      # Each platform publishes its own files, so a slow or stuck macOS runner never holds back Linux.
+      - name: Publish test build
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la dist
-          [ -n "$(ls dist)" ] || { echo "::error::nothing built"; exit 1; }
           cat > notes.md <<NOTES
           Test build from main at ${GITHUB_SHA::7}. Installed copies update themselves.
 
@@ -157,5 +144,10 @@ jobs:
 
           macOS (Apple silicon): open the .dmg, drag Shim to Applications, then right-click → Open the first time (unsigned).
           NOTES
-          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Shim $VERSION (test build)" --notes-file notes.md --latest
+          for i in 1 2 3; do
+            gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Shim $VERSION (test build)" --notes-file notes.md --latest && break
+            sleep $((i * 5))   # the other platform may have created it first
+          done
+          gh release upload "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --clobber
