@@ -11,7 +11,8 @@
 # it) while it runs. Exit status: 0 if any mode passed or warned, 2 if all failed.
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")/.." && pwd)"
+self="$(cd "$(dirname "$0")" && pwd)"
+here="$(cd "$self/.." && pwd)"
 repo="TheRoben-Dev/Shim"
 
 # WebKitGTK 4.1 is the one runtime dependency of the Linux binary.
@@ -47,7 +48,8 @@ fi
 
 bin="${SHIM_BIN:-}"
 if [[ -z "$bin" ]]; then
-  if [[ -x "$here/target/release/shim" ]]; then bin="$here/target/release/shim"
+  if [[ -x "$self/shim" ]]; then bin="$self/shim"   # unpacked release tarball
+  elif [[ -x "$here/target/release/shim" ]]; then bin="$here/target/release/shim"
   elif command -v shim >/dev/null; then bin="$(command -v shim)"
   elif bin="$(download)"; then :
   else
