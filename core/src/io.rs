@@ -11,6 +11,173 @@ use crate::{Error, Result};
 /// Where the feature list lives inside a 3MF.
 pub const DOC_ENTRY: &str = "Metadata/shim.json";
 
+use base64::Engine;
+
+/// Most triangles an imported mesh may have.
+pub const MAX_IMPORT_TRIS: usize = 2_000_000;
+
+/// Unpacks a mesh feature's buffers.
+pub fn decode_mesh(vertices: &str, triangles: &str) -> Result<(Vec<f32>, Vec<u32>)> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let bad = |_| Error::Invalid("the mesh data is damaged".into());
+    let v = b64.decode(vertices).map_err(bad)?;
+    let t = b64.decode(triangles).map_err(bad)?;
+    if v.len() % 12 != 0 || t.len() % 12 != 0 || t.len() / 12 > MAX_IMPORT_TRIS {
+        return Err(Error::Invalid("the mesh data is damaged or too big".into()));
+    }
+    let v: Vec<f32> = v.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let t: Vec<u32> = t.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+    let n = (v.len() / 3) as u32;
+    if t.iter().any(|i| *i >= n) || v.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Invalid("the mesh data is damaged".into()));
+    }
+    Ok((v, t))
+}
+
+/// An indexed triangle mesh, as read from a file.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Imported {
+    pub vertices: Vec<f32>,
+    pub triangles: Vec<u32>,
+}
+
+impl Imported {
+    fn add_tri(&mut self, index: &mut HashMap<[u32; 3], u32>, tri: [[f32; 3]; 3]) {
+        let mut ids = [0u32; 3];
+        for (k, p) in tri.iter().enumerate() {
+            let key = p.map(f32::to_bits);
+            let next = (self.vertices.len() / 3) as u32;
+            ids[k] = *index.entry(key).or_insert_with(|| {
+                self.vertices.extend_from_slice(p);
+                next
+            });
+        }
+        if ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2] {
+            self.triangles.extend_from_slice(&ids);
+        }
+    }
+
+    /// Moves it so it is centred in XY and sits on z = 0, and packs it for a `Mesh` feature.
+    pub fn into_feature(mut self, source: &str) -> Result<crate::document::FeatureKind> {
+        if self.triangles.is_empty() {
+            return Err(Error::Parse("the file has no triangles".into()));
+        }
+        if self.triangles.len() / 3 > MAX_IMPORT_TRIS {
+            return Err(Error::Parse(format!("the mesh has more than {MAX_IMPORT_TRIS} triangles")));
+        }
+        let mut lo = [f32::MAX; 3];
+        let mut hi = [f32::MIN; 3];
+        for p in self.vertices.chunks_exact(3) {
+            for i in 0..3 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+        let shift = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
+        for p in self.vertices.chunks_exact_mut(3) {
+            for i in 0..3 {
+                p[i] -= shift[i];
+            }
+        }
+        let v: Vec<f64> = self.vertices.iter().map(|x| f64::from(*x)).collect();
+        let t: Vec<u64> = self.triangles.iter().map(|x| u64::from(*x)).collect();
+        if manifold_csg::Manifold::from_mesh_f64(&v, 3, &t).is_err() {
+            return Err(Error::Parse(
+                "the mesh isn't watertight (it has holes or loose edges); repair it in your slicer or Meshmixer first"
+                    .into(),
+            ));
+        }
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let bytes = |it: &mut dyn Iterator<Item = [u8; 4]>| it.flatten().collect::<Vec<u8>>();
+        Ok(crate::document::FeatureKind::Mesh {
+            source: source.to_string(),
+            vertices: b64.encode(bytes(&mut self.vertices.iter().map(|x| x.to_le_bytes()))),
+            triangles: b64.encode(bytes(&mut self.triangles.iter().map(|x| x.to_le_bytes()))),
+            scale: 1.0,
+        })
+    }
+}
+
+/// Reads binary or ASCII STL.
+pub fn read_stl(bytes: &[u8]) -> Result<Imported> {
+    let mut out = Imported::default();
+    let mut index = HashMap::new();
+    let binary_len = |n: usize| 84 + n * 50;
+    let is_binary = bytes.len() >= 84 && {
+        let n = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        binary_len(n) == bytes.len()
+    };
+    if is_binary {
+        for rec in bytes[84..].chunks_exact(50) {
+            let f = |i: usize| f32::from_le_bytes(rec[i..i + 4].try_into().unwrap());
+            let tri = [[f(12), f(16), f(20)], [f(24), f(28), f(32)], [f(36), f(40), f(44)]];
+            if tri.iter().flatten().all(|x| x.is_finite()) {
+                out.add_tri(&mut index, tri);
+            }
+        }
+        return Ok(out);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::Parse("not an STL file".into()))?;
+    let mut pts: Vec<[f32; 3]> = Vec::new();
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        if it.next() == Some("vertex") {
+            let v: Vec<f32> = it.filter_map(|s| s.parse().ok()).collect();
+            if v.len() != 3 {
+                return Err(Error::Parse("bad vertex line in STL".into()));
+            }
+            pts.push([v[0], v[1], v[2]]);
+            if pts.len() == 3 {
+                out.add_tri(&mut index, [pts[0], pts[1], pts[2]]);
+                pts.clear();
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Value of `name="…"` in an XML start tag.
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}=\"");
+    let start = tag.find(&key)? + key.len();
+    let end = tag[start..].find('"')?;
+    Some(&tag[start..start + end])
+}
+
+/// Reads every mesh in a 3MF (all model files, objects merged, build transforms ignored).
+pub fn read_3mf_mesh(bytes: &[u8]) -> Result<Imported> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| Error::Parse("not a 3MF file".into()))?;
+    let mut out = Imported::default();
+    let mut index = HashMap::new();
+    let names: Vec<String> = zip.file_names().filter(|n| n.ends_with(".model")).map(String::from).collect();
+    for name in names {
+        let mut xml = String::new();
+        zip.by_name(&name)
+            .map_err(|e| Error::Parse(e.to_string()))?
+            .read_to_string(&mut xml)
+            .map_err(|e| Error::Parse(e.to_string()))?;
+        for mesh in xml.split("<mesh").skip(1) {
+            let mesh = mesh.split("</mesh>").next().unwrap_or("");
+            let mut verts: Vec<[f32; 3]> = Vec::new();
+            for tag in mesh.split('<').filter(|t| t.starts_with("vertex ")) {
+                let f = |n| attr(tag, n).and_then(|s| s.parse::<f32>().ok());
+                match (f("x"), f("y"), f("z")) {
+                    (Some(x), Some(y), Some(z)) => verts.push([x, y, z]),
+                    _ => return Err(Error::Parse("bad vertex in 3MF".into())),
+                }
+            }
+            for tag in mesh.split('<').filter(|t| t.starts_with("triangle ")) {
+                let i = |n| attr(tag, n).and_then(|s| s.parse::<usize>().ok()).filter(|i| *i < verts.len());
+                match (i("v1"), i("v2"), i("v3")) {
+                    (Some(a), Some(b), Some(c)) => out.add_tri(&mut index, [verts[a], verts[b], verts[c]]),
+                    _ => return Err(Error::Parse("bad triangle in 3MF".into())),
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Binary STL of every body.
 pub fn stl(ev: &Evaluated) -> Vec<u8> {
     let tris: usize = ev.bodies.iter().map(|b| b.mesh.positions.len() / 9).sum();
@@ -168,5 +335,29 @@ mod tests {
         assert!(xml.contains("Test &lt;box&gt;"));
         // Export without the document can't be reopened as a Shim file.
         assert!(open_3mf(&threemf(&ev, "x", None).unwrap()).is_err());
+    }
+
+    #[test]
+    fn imports_stl_and_3mf_meshes_as_features() {
+        let d = doc();
+        let ev = evaluate(&d);
+        for imported in [read_stl(&stl(&ev)).unwrap(), read_3mf_mesh(&threemf(&ev, "x", None).unwrap()).unwrap()] {
+            assert_eq!(imported.vertices.len(), 8 * 3);
+            assert_eq!(imported.triangles.len(), 12 * 3);
+            let kind = imported.into_feature("box.stl").unwrap();
+            kind.validate().unwrap();
+            let mut e = Document::default();
+            e.apply(Edit::Add { kind, name: None, op: Op::Join, transform: Transform::default(), index: None })
+                .unwrap();
+            let v = crate::eval::volume(&e);
+            assert!((v - 1000.0).abs() < 1e-3, "{v}");
+            let b = crate::eval::feature_bounds(&e, 1).unwrap();
+            assert!((b.0[0] + 5.0).abs() < 1e-4 && b.0[2].abs() < 1e-6, "{b:?}");
+        }
+        // ASCII STL, and an open (non-watertight) surface is refused.
+        let ascii = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
+        let one = read_stl(ascii.as_bytes()).unwrap();
+        assert_eq!(one.triangles.len(), 3);
+        assert!(one.into_feature("open.stl").is_err());
     }
 }

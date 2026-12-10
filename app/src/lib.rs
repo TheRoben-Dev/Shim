@@ -109,6 +109,7 @@ pub fn run(args: Args) {
             commands::doc_checks,
             files::doc_save,
             files::doc_open,
+            files::doc_import,
             files::doc_path,
             files::doc_export,
             files::slicers,

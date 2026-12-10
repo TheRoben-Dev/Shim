@@ -23,6 +23,7 @@ export type FeatureKind =
   | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
   | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
   | { type: "template"; part: TemplatePart }
+  | { type: "mesh"; source: string; vertices: string; triangles: string; scale: number }
   | { type: "extrude"; profile: [number, number][][]; distance: number }
   | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
 
@@ -205,6 +206,7 @@ export const api = {
   docChecks: () => call<PrintCheck[]>("doc_checks"),
   docSave: (path: string) => call<Opened>("doc_save", { path }),
   docOpen: (path: string) => call<Opened>("doc_open", { path }),
+  docImport: (path: string) => call<DocState>("doc_import", { path }),
   docPath: () => call<string | null>("doc_path"),
   docExport: (path: string, format: "stl" | "3mf") => call<void>("doc_export", { path, format }),
   slicers: () => call<Slicer[]>("slicers"),

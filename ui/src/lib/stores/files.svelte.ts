@@ -58,6 +58,20 @@ class Files {
     }
   }
 
+  /** Adds an STL or 3MF as an editable solid (move, rotate, scale, cut holes into it). */
+  async importMesh() {
+    try {
+      const path = await open({ multiple: false, directory: false, filters: [{ name: "Mesh", extensions: ["stl", "3mf"] }] });
+      if (typeof path !== "string") return;
+      const before = new Set(docStore.doc?.features.map((f) => f.id));
+      docStore.state = await api.docImport(path);
+      void docStore.refreshMesh();
+      docStore.selected = docStore.doc?.features.find((f) => !before.has(f.id))?.id ?? null;
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+
   async save(as = false) {
     try {
       let path = as ? null : this.path;

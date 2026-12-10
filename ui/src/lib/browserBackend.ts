@@ -104,6 +104,8 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "mesh":
+      return new BoxGeometry(20, 20, 20).translate(0, 0, 10);
     case "extrude": {
       const s = new Shape(k.profile[0].map(([x, y]) => new Vector2(x, y)));
       const d = Math.abs(k.distance);
@@ -222,6 +224,7 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       return r([]);
     case "doc_path":
       return r(null);
+    case "doc_import":
     case "doc_save":
     case "doc_open":
     case "doc_export":

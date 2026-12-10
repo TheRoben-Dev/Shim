@@ -40,6 +40,7 @@
     <div class="file">
       <button type="button" class="btn ghost" title="New ({mod}N)" onclick={() => void files.newDoc()}>NEW</button>
       <button type="button" class="btn ghost" title="Open a Shim 3MF ({mod}O)" onclick={() => void files.open()}>OPEN</button>
+      <button type="button" class="btn ghost" title="Add an STL or 3MF mesh ({mod}I)" onclick={() => void files.importMesh()}>IMPORT</button>
       <button type="button" class="btn ghost" title={files.path ? `Save to ${files.path} (${mod}S)` : `Save as 3MF (${mod}S)`} onclick={() => void files.save()}>SAVE</button>
     </div>
     <select

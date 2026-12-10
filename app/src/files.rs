@@ -71,6 +71,38 @@ pub fn doc_open(state: State<'_, AppState>, path: String) -> Result<Opened, Stri
     Ok(Opened { state: s.state(), path: path.display().to_string() })
 }
 
+/// Adds an STL or 3MF mesh to the document as a feature, mid-plate.
+#[tauri::command]
+pub async fn doc_import(state: State<'_, AppState>, path: String) -> Result<DocState, String> {
+    let path = PathBuf::from(path);
+    let name = stem(&path);
+    let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("mesh").to_string();
+    let p = path.clone();
+    let kind = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&p).map_err(err)?;
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let mesh = match ext.as_str() {
+            "stl" => io::read_stl(&bytes),
+            "3mf" => io::read_3mf_mesh(&bytes),
+            _ => return Err("Shim imports .stl and .3mf files".to_string()),
+        }
+        .map_err(err)?;
+        mesh.into_feature(&file).map_err(err)
+    })
+    .await
+    .map_err(err)??;
+    let mut s = crate::commands::session(&state);
+    let edit = shim_core::Edit::Add {
+        kind,
+        name: Some(name.clone()),
+        op: shim_core::Op::Join,
+        transform: shim_core::Transform { position: [90.0, 90.0, 0.0], ..Default::default() },
+        index: None,
+    };
+    s.apply(&format!("Import {name}"), vec![edit], None).map_err(err)?;
+    Ok(s.state())
+}
+
 /// The file the document was last opened from or saved to.
 #[tauri::command]
 pub fn doc_path(state: State<'_, AppState>) -> Option<String> {

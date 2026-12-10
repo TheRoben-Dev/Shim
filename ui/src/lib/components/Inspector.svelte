@@ -129,6 +129,10 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "mesh"}
+        {@const k = f.kind}
+        <MmField label="Scale" unit="%" digits={1} min={1} max={10000} value={k.scale * 100} onInput={(v) => setKind(f, "Scale", { ...k, scale: v / 100 }, "scale")} onEnd={end} />
+        <p class="muted small">Imported from {k.source}. Move, rotate and scale it, or add holes and shapes to it.</p>
       {:else if f.kind.type === "extrude"}
         {@const k = f.kind}
         <MmField

@@ -120,6 +120,9 @@ pub enum FeatureKind {
     /// Push/pull: a flat outline (the face it was taken from) moved out along +Z by `distance`
     /// (added) or, when negative, into the part (cut). The transform puts it on the face.
     Extrude { profile: Vec<Vec<[f64; 2]>>, distance: f64 },
+    /// An imported STL/3MF mesh (watertight), centred on the origin in XY and sitting on z = 0.
+    /// `vertices` is base64 of little-endian f32 xyz, `triangles` base64 of u32 index triples.
+    Mesh { source: String, vertices: String, triangles: String, scale: f64 },
 }
 
 /// What a hole has at its top (surface) end.
@@ -148,6 +151,7 @@ impl FeatureKind {
             Self::Hole { .. } => "Hole",
             Self::Text { .. } => "Text",
             Self::Template { part } => part.default_name(),
+            Self::Mesh { .. } => "Imported mesh",
             Self::Extrude { distance, .. } if *distance < 0.0 => "Push",
             Self::Extrude { .. } => "Pull",
         }
@@ -208,6 +212,12 @@ impl FeatureKind {
                 segs(*segments)
             }
             Self::Template { part } => part.validate(),
+            Self::Mesh { vertices, triangles, scale, .. } => {
+                if !scale.is_finite() || !(0.01..=100.0).contains(scale) {
+                    return Err(Error::Invalid("scale must be 1–10000 %".into()));
+                }
+                crate::io::decode_mesh(vertices, triangles).map(|_| ())
+            }
             Self::Extrude { profile, distance } => {
                 let points: usize = profile.iter().map(Vec::len).sum();
                 if profile.is_empty() || profile.iter().any(|c| c.len() < 3) || points > 20_000 {

@@ -71,6 +71,9 @@
     } else if (mod && k === "o") {
       e.preventDefault();
       void files.open();
+    } else if (mod && k === "i") {
+      e.preventDefault();
+      void files.importMesh();
     } else if (mod && k === "n") {
       e.preventDefault();
       void files.newDoc();

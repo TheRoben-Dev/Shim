@@ -109,6 +109,18 @@ fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
             hole(diameter, depth, head, segments)
         }
         FeatureKind::Template { ref part } => part.solid(),
+        FeatureKind::Mesh { ref vertices, ref triangles, scale, .. } => {
+            match crate::io::decode_mesh(vertices, triangles) {
+                Ok((v, t)) => {
+                    let v: Vec<f64> = v.iter().map(|x| f64::from(*x)).collect();
+                    let t: Vec<u64> = t.iter().map(|x| u64::from(*x)).collect();
+                    Manifold::from_mesh_f64(&v, 3, &t)
+                        .map(|m| m.scale(scale, scale, scale))
+                        .unwrap_or_else(|_| Manifold::empty())
+                }
+                Err(_) => Manifold::empty(),
+            }
+        }
         FeatureKind::Extrude { ref profile, distance } => {
             let shape = CrossSection::from_polygons_with_fill_rule(profile, manifold_csg::FillRule::NonZero);
             // Reach a hair past the face so the join or cut never leaves a skin.
