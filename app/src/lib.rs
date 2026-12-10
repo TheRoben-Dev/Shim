@@ -97,6 +97,7 @@ pub fn run(args: Args) {
             commands::doc_new,
             commands::doc_mesh,
             commands::doc_feature_bounds,
+            commands::doc_face_at,
             perf::perf_mesh,
             perf::perf_autorun,
             perf::perf_report_save,

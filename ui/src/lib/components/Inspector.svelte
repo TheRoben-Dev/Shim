@@ -5,7 +5,7 @@
   import { settings } from "../stores/settings.svelte";
   import { SCREWS, holeFor, headFor, screwOf, type HeadType } from "../holes";
   import { fieldValue, specOf, withField } from "../templates";
-  import type { Feature, FeatureKind, HoleHead, Op, Pattern, Vec3 } from "../api";
+  import type { Edit, Feature, FeatureKind, HoleHead, Op, Pattern, Vec3 } from "../api";
 
   const f = $derived(docStore.selectedFeature);
   const advanced = $derived(docStore.mode === "advanced");
@@ -129,6 +129,21 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "extrude"}
+        {@const k = f.kind}
+        <MmField
+          label="Distance"
+          value={k.distance}
+          onInput={(v) => {
+            if (Math.abs(v) < 0.01) return;
+            const edits: Edit[] = [{ type: "setKind", id: f.id, kind: { ...k, distance: v } }];
+            const op: Op = v < 0 ? "cut" : f.op === "cut" ? "join" : f.op;
+            if (op !== f.op) edits.push({ type: "setOp", id: f.id, op });
+            void docStore.apply(`Distance of ${f.name}`, edits, `${f.id}:dist`);
+          }}
+          onEnd={end}
+        />
+        <p class="muted small">Positive pulls the face out, negative pushes it in. The outline is the face as it was when you picked it.</p>
       {:else if f.kind.type === "template"}
         {@const k = f.kind}
         {@const spec = specOf(k.part)}

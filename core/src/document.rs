@@ -117,6 +117,9 @@ pub enum FeatureKind {
     Text { text: String, size: f64, height: f64, font: TextFont, align: TextAlign },
     /// A ready-made part (box with lid, Gridfinity bin, bracket …).
     Template { part: Template },
+    /// Push/pull: a flat outline (the face it was taken from) moved out along +Z by `distance`
+    /// (added) or, when negative, into the part (cut). The transform puts it on the face.
+    Extrude { profile: Vec<Vec<[f64; 2]>>, distance: f64 },
 }
 
 /// What a hole has at its top (surface) end.
@@ -145,6 +148,8 @@ impl FeatureKind {
             Self::Hole { .. } => "Hole",
             Self::Text { .. } => "Text",
             Self::Template { part } => part.default_name(),
+            Self::Extrude { distance, .. } if *distance < 0.0 => "Push",
+            Self::Extrude { .. } => "Pull",
         }
     }
 
@@ -203,6 +208,19 @@ impl FeatureKind {
                 segs(*segments)
             }
             Self::Template { part } => part.validate(),
+            Self::Extrude { profile, distance } => {
+                let points: usize = profile.iter().map(Vec::len).sum();
+                if profile.is_empty() || profile.iter().any(|c| c.len() < 3) || points > 20_000 {
+                    return Err(Error::Invalid("the face outline is empty or too detailed".into()));
+                }
+                if !profile.iter().flatten().flatten().all(|v| v.is_finite() && v.abs() <= MAX_MM) {
+                    return Err(Error::Invalid("the face outline is out of range".into()));
+                }
+                if !distance.is_finite() || distance.abs() < 0.01 || distance.abs() > MAX_MM {
+                    return Err(Error::Invalid("distance must be at least 0.01 mm either way".into()));
+                }
+                Ok(())
+            }
             Self::Text { text, size, height, .. } => {
                 if text.trim().is_empty() {
                     return Err(Error::Invalid("text can't be empty".into()));

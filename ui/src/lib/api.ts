@@ -23,7 +23,16 @@ export type FeatureKind =
   | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
   | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
   | { type: "template"; part: TemplatePart }
+  | { type: "extrude"; profile: [number, number][][]; distance: number }
   | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
+
+/** A flat face picked for push/pull. */
+export interface Face {
+  position: Vec3;
+  rotation: Vec3;
+  normal: Vec3;
+  profile: [number, number][][];
+}
 
 export type HoleHead =
   | { type: "plain" }
@@ -178,6 +187,7 @@ export const api = {
   /** `SHM2` bytes; decode with `decodeMesh`. */
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
   docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
+  docFaceAt: (body: number, tri: number) => call<Face | null>("doc_face_at", { body, tri }),
 
   updateCheck: () => call<UpdateStatus>("update_check"),
   updateInstall: () => call<InstallResult>("update_install"),

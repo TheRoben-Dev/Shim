@@ -74,9 +74,12 @@
       e.preventDefault();
       void docStore.remove(docStore.selected);
     } else if (e.key === "Escape") {
-      docStore.selected = null;
+      if (ui.pushMode) ui.pushMode = false;
+      else docStore.selected = null;
     } else if (k === "f") {
       ui.viewport?.frameAll();
+    } else if (k === "p") {
+      ui.pushMode = !ui.pushMode;
     }
   }
 </script>

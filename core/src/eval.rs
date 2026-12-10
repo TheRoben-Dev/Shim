@@ -109,6 +109,16 @@ fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
             hole(diameter, depth, head, segments)
         }
         FeatureKind::Template { ref part } => part.solid(),
+        FeatureKind::Extrude { ref profile, distance } => {
+            let shape = CrossSection::from_polygons_with_fill_rule(profile, manifold_csg::FillRule::NonZero);
+            // Reach a hair past the face so the join or cut never leaves a skin.
+            let eps = 0.01;
+            if distance >= 0.0 {
+                Manifold::extrude(&shape, distance + eps).translate(0.0, 0.0, -eps)
+            } else {
+                Manifold::extrude(&shape, -distance + eps).translate(0.0, 0.0, distance)
+            }
+        }
         FeatureKind::Text { ref text, size, height, font, align } => {
             let shape = CrossSection::from_polygons_with_fill_rule(
                 &crate::text::outline(text, font, size, align),
@@ -265,6 +275,75 @@ pub fn evaluate(doc: &Document) -> Evaluated {
         }
     }
     Evaluated { bodies: bodies.iter().filter(|b| !b.is_empty()).map(|b| to_body(b, &owners)).collect(), tools }
+}
+
+/// A flat face of a body, ready to push or pull.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Face {
+    /// Where the face's outline is anchored, and the rotation that turns +Z into its normal.
+    pub position: [f64; 3],
+    pub rotation: [f64; 3],
+    pub normal: [f64; 3],
+    /// Outline in the face's own XY, fill non-zero.
+    pub profile: Vec<Vec<[f64; 2]>>,
+}
+
+/// The flat face containing triangle `tri` of body `body` (as `evaluate` numbers them): every
+/// coplanar triangle touching it, as one outline. None for curved surfaces' facets is not
+/// attempted: a facet of a cylinder side is its own small face.
+pub fn face_at(doc: &Document, body: usize, tri: usize) -> Option<Face> {
+    let ev = evaluate(doc);
+    let m = &ev.bodies.get(body)?.mesh;
+    let ntri = m.positions.len() / 9;
+    if tri >= ntri {
+        return None;
+    }
+    let v = |t: usize, k: usize| {
+        let i = t * 9 + k * 3;
+        [f64::from(m.positions[i]), f64::from(m.positions[i + 1]), f64::from(m.positions[i + 2])]
+    };
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let normal = |t: usize| {
+        let (a, b, c) = (v(t, 0), v(t, 1), v(t, 2));
+        let (u, w) = (sub(b, a), sub(c, a));
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        let l = dot(n, n).sqrt();
+        (l > 1e-12).then(|| [n[0] / l, n[1] / l, n[2] / l])
+    };
+    let n = normal(tri)?;
+    let origin = v(tri, 0);
+    let d = dot(n, origin);
+    // Rotation (about Y, then Z) that takes +Z to n; its X and Y axes span the face.
+    let ry = n[2].clamp(-1.0, 1.0).acos();
+    let rz = if n[0].abs() + n[1].abs() < 1e-9 { 0.0 } else { n[1].atan2(n[0]) };
+    let ex = [ry.cos() * rz.cos(), ry.cos() * rz.sin(), -ry.sin()];
+    let ey = [-rz.sin(), rz.cos(), 0.0];
+    let flat = |p: [f64; 3]| {
+        let q = sub(p, origin);
+        [dot(q, ex), dot(q, ey)]
+    };
+    let tol = 1e-3;
+    let pieces: Vec<CrossSection> = (0..ntri)
+        .filter(|&t| normal(t).is_some_and(|m| dot(m, n) > 1.0 - 1e-6))
+        .filter(|&t| (0..3).all(|k| (dot(n, v(t, k)) - d).abs() < tol))
+        .map(|t| {
+            let tri2: Vec<[f64; 2]> = (0..3).map(|k| flat(v(t, k))).collect();
+            CrossSection::from_polygons_with_fill_rule(&[tri2], manifold_csg::FillRule::NonZero)
+        })
+        .collect();
+    let all = CrossSection::batch_union(&pieces);
+    // Keep only the connected region that holds the clicked triangle.
+    let c = {
+        let p: Vec<[f64; 2]> = (0..3).map(|k| flat(v(tri, k))).collect();
+        [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0]
+    };
+    let region = all.decompose().into_iter().find(|r| r.winding_number(c[0], c[1]) != 0).unwrap_or(all);
+    let profile = region.to_polygons();
+    if profile.is_empty() {
+        return None;
+    }
+    Some(Face { position: origin, rotation: [0.0, ry.to_degrees(), rz.to_degrees()], normal: n, profile })
 }
 
 /// Bounds of all bodies so far, or None when there are none.
@@ -510,5 +589,43 @@ mod tests {
         add(&mut doc, FeatureKind::Box { size: [80.0, 30.0, 5.0] }, Op::Join, [50.0, 75.0, 0.0]);
         add(&mut doc, label("SHIM"), Op::Cut, [90.0, 85.0, 4.0]);
         assert!(close(volume(&doc), 80.0 * 30.0 * 5.0 - raised / 2.0, 1e-3));
+    }
+
+    #[test]
+    fn push_and_pull_faces() {
+        let mut doc = Document::default();
+        add(&mut doc, FeatureKind::Box { size: [20.0, 10.0, 5.0] }, Op::Join, [0.0, 0.0, 0.0]);
+        let ev = evaluate(&doc);
+        let m = &ev.bodies[0].mesh;
+        // Find a triangle on the top face (normal +Z) and one on the +X side.
+        let tri_with = |want: [f32; 3]| {
+            (0..m.positions.len() / 9)
+                .find(|&t| {
+                    let n = &m.normals[t * 9..t * 9 + 3];
+                    (n[0] - want[0]).abs() + (n[1] - want[1]).abs() + (n[2] - want[2]).abs() < 1e-3
+                })
+                .unwrap()
+        };
+        for (want, area) in [([0.0, 0.0, 1.0], 200.0), ([1.0, 0.0, 0.0], 50.0), ([0.0, 0.0, -1.0], 200.0)] {
+            let f = face_at(&doc, 0, tri_with(want)).unwrap();
+            assert!(f.normal.iter().zip(want).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6), "{f:?}");
+            let cs = CrossSection::from_polygons_with_fill_rule(&f.profile, manifold_csg::FillRule::NonZero);
+            assert!(close(cs.area(), area, 1e-6), "{want:?}: {}", cs.area());
+        }
+        // Pull the top up 3 mm, then push the +X side in 2 mm.
+        let top = face_at(&doc, 0, tri_with([0.0, 0.0, 1.0])).unwrap();
+        let side = face_at(&doc, 0, tri_with([1.0, 0.0, 0.0])).unwrap();
+        for (face, distance, op) in [(top, 3.0, Op::Join), (side, -2.0, Op::Cut)] {
+            doc.apply(Edit::Add {
+                kind: FeatureKind::Extrude { profile: face.profile, distance },
+                name: None,
+                op,
+                transform: Transform { position: face.position, rotation: face.rotation, ..Default::default() },
+                index: None,
+            })
+            .unwrap();
+        }
+        // 20×10×5 + top 20×10×3 − side 10×5×2 (the pushed outline is the original side face).
+        assert!(close(volume(&doc), 1000.0 + 600.0 - 100.0, 1e-6), "{}", volume(&doc));
     }
 }

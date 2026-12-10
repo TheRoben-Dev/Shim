@@ -218,6 +218,19 @@ pub async fn doc_mesh(state: State<'_, AppState>) -> Result<Response, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The flat face under a clicked triangle of a body, for push/pull.
+#[tauri::command]
+pub async fn doc_face_at(
+    state: State<'_, AppState>,
+    body: usize,
+    tri: usize,
+) -> Result<Option<shim_core::eval::Face>, String> {
+    let doc = session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || shim_core::eval::face_at(&doc, body, tri))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Where a feature sits (min, max corners, mm), for place/center on plate.
 #[tauri::command]
 pub fn doc_feature_bounds(state: State<'_, AppState>, id: u32) -> Option<[[f64; 3]; 2]> {

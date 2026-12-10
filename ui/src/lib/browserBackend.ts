@@ -104,6 +104,11 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "extrude": {
+      const s = new Shape(k.profile[0].map(([x, y]) => new Vector2(x, y)));
+      const d = Math.abs(k.distance);
+      return new ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, k.distance < 0 ? -d : 0);
+    }
     case "template":
       // Preview only: the real shapes come from the Rust core.
       return new BoxGeometry(40, 40, 20).translate(20, 20, 10);
@@ -211,6 +216,9 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       redo = [];
       revision++;
       return r(state());
+    case "doc_face_at":
+      // Push/pull needs the real kernel.
+      return r(null);
     case "doc_feature_bounds": {
       const f = doc.features.find((x) => x.id === args.id);
       if (!f) return r(null);

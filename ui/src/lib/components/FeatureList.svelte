@@ -52,6 +52,8 @@
         return k.size.map((v) => +v.toFixed(2)).join(" × ");
       case "tube":
         return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "extrude":
+        return `${k.distance < 0 ? "in" : "out"} ${+Math.abs(k.distance).toFixed(2)} mm`;
       case "template":
         return f.name === specOf(k.part).label ? "template" : specOf(k.part).label;
       case "text":

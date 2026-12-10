@@ -78,6 +78,9 @@ export function geometryOf(part: Part): BufferGeometry {
 /** dx/dy: plate millimetres from where the drag started. free: Shift held (no snapping). */
 export type DragEvent = { id: number; dx: number; dy: number; free: boolean; done: boolean };
 export type DragHandler = (e: DragEvent) => void;
+/** distance: mm along the face normal (out is positive). */
+export type PushEvent = { phase: "start" | "move" | "end"; body: number; tri: number; distance: number; free: boolean };
+export type PushHandler = (e: PushEvent) => void;
 
 export class Viewport {
   readonly renderer: WebGLRenderer;
@@ -102,6 +105,10 @@ export class Viewport {
   #onFrame: ((t: number) => void) | null = null;
   #down: Vector2 | null = null;
   #onDrag: DragHandler | null = null;
+  #onPush: PushHandler | null = null;
+  /** Push/pull mode: a drag on any flat face moves it along its normal. */
+  pushMode = false;
+  #push: { body: number; tri: number; point: Vector3; normal: Vector3; pointer: number } | null = null;
   /** A move drag in progress: the feature, the horizontal plane it slides on and where it was grabbed. */
   #drag: { id: number; plane: Plane; start: Vector3; pointer: number } | null = null;
   #host: HTMLElement;
@@ -214,6 +221,7 @@ export class Viewport {
       g.setAttribute("color", new BufferAttribute(new Float32Array(p.positions.length), 3));
       const mesh = new Mesh(g, this.#selectMaterial);
       mesh.userData.features = p.features;
+      mesh.userData.body = p.id;
       if (p.triangles <= 100_000) mesh.add(new LineSegments(new EdgesGeometry(g, 30), this.#edgeMaterial));
       this.parts.add(mesh);
       this.#meshes.set(p.id, mesh);
@@ -258,8 +266,44 @@ export class Viewport {
     this.#onDrag = cb;
   }
 
+  /** Push/pull drags: start with the face, then distances (mm along its normal) until done. */
+  onPush(cb: PushHandler | null) {
+    this.#onPush = cb;
+  }
+
+  #grabFace(e: PointerEvent): boolean {
+    if (!this.pushMode || !this.#onPush) return false;
+    this.#raycaster.setFromCamera(this.#ndc(e.clientX, e.clientY), this.camera);
+    const hit = this.#raycaster
+      .intersectObjects([this.parts], true)
+      .find((h) => h.object instanceof Mesh && !h.object.userData.ghost && h.object.userData.body !== undefined);
+    if (!hit || hit.faceIndex == null || !hit.face) return false;
+    e.stopPropagation();
+    this.#down = null;
+    this.#push = { body: hit.object.userData.body as number, tri: hit.faceIndex, point: hit.point.clone(), normal: hit.face.normal.clone(), pointer: e.pointerId };
+    this.canvas.setPointerCapture(e.pointerId);
+    this.#onPush({ phase: "start", body: this.#push.body, tri: this.#push.tri, distance: 0, free: e.shiftKey });
+    return true;
+  }
+
+  /** Signed distance along the face normal to the point on that line nearest the pointer's ray. */
+  #pushDistance(clientX: number, clientY: number): number {
+    const p = this.#push!;
+    this.#raycaster.setFromCamera(this.#ndc(clientX, clientY), this.camera);
+    const r = this.#raycaster.ray;
+    const w0 = p.point.clone().sub(r.origin);
+    const b = p.normal.dot(r.direction);
+    const denom = 1 - b * b;
+    if (denom < 1e-6) return 0; // looking straight down the normal
+    const d = p.normal.dot(w0);
+    const e = r.direction.dot(w0);
+    return (b * e - d) / denom;
+  }
+
   #grab = (e: PointerEvent) => {
-    if (e.button !== 0 || e.target !== this.canvas || !this.#onDrag || this.#selected === null) return;
+    if (e.button !== 0 || e.target !== this.canvas) return;
+    if (this.#grabFace(e)) return;
+    if (!this.#onDrag || this.#selected === null) return;
     const hit = this.#hit(e.clientX, e.clientY);
     if (!hit || hit.id !== this.#selected) return;
     e.stopPropagation();
@@ -275,6 +319,11 @@ export class Viewport {
   };
 
   #dragMove = (e: PointerEvent) => {
+    const pp = this.#push;
+    if (pp && e.pointerId === pp.pointer) {
+      this.#onPush?.({ phase: "move", body: pp.body, tri: pp.tri, distance: this.#pushDistance(e.clientX, e.clientY), free: e.shiftKey });
+      return;
+    }
     const d = this.#drag;
     if (!d || e.pointerId !== d.pointer) return;
     this.#raycaster.setFromCamera(this.#ndc(e.clientX, e.clientY), this.camera);
@@ -284,6 +333,13 @@ export class Viewport {
   };
 
   #dragEnd = (e: PointerEvent) => {
+    const pp = this.#push;
+    if (pp && e.pointerId === pp.pointer) {
+      this.#push = null;
+      if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+      this.#onPush?.({ phase: "end", body: pp.body, tri: pp.tri, distance: 0, free: e.shiftKey });
+      return;
+    }
     const d = this.#drag;
     if (!d || e.pointerId !== d.pointer) return;
     this.#drag = null;
@@ -298,7 +354,7 @@ export class Viewport {
 
   /** A click (not a drag) picks the feature under the pointer. */
   #pointerUp = (e: PointerEvent) => {
-    if (this.#drag) return this.#dragEnd(e);
+    if (this.#drag || this.#push) return this.#dragEnd(e);
     const down = this.#down;
     this.#down = null;
     if (!down || !this.#onPick || down.distanceTo(new Vector2(e.clientX, e.clientY)) > 4) return;

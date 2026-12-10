@@ -3,7 +3,7 @@
  * Rust core, which answers with the new state; the UI never edits the
  * document itself. Meshes are fetched as raw bytes after each change.
  */
-import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode, type Op } from "../api";
+import { api, errorText, type DocState, type Edit, type Face, type Feature, type FeatureKind, type Mode, type Op } from "../api";
 import { decodeMesh, type Part } from "../mesh";
 import { BED } from "../viewport/viewport";
 
@@ -204,6 +204,77 @@ class DocStore {
       }
     }
     void this.#pumpDrag();
+  }
+
+  #push: { face: Face | null; id: number | null; busy: boolean; next: number | null; done: boolean; ready: Promise<void> } | null = null;
+
+  /**
+   * Push/pull gesture. On start the face outline is fetched; once the drag passes a step a
+   * feature is added, then its distance (and join/cut) follows the pointer. One undo step.
+   */
+  pushPull(phase: "start" | "move" | "end", body: number, tri: number, distance: number, step: number) {
+    if (phase === "start") {
+      const g = { face: null as Face | null, id: null as number | null, busy: false, next: null as number | null, done: false, ready: Promise.resolve() };
+      g.ready = api
+        .docFaceAt(body, tri)
+        .then((f) => {
+          g.face = f;
+          if (!f) this.#fail("Only flat faces can be pushed or pulled");
+        })
+        .catch((e) => this.#fail(e));
+      this.#push = g;
+      return;
+    }
+    const g = this.#push;
+    if (!g) return;
+    if (phase === "end") g.done = true;
+    else {
+      const s = step > 0 ? step : 0.1;
+      g.next = Math.round(distance / s) * s;
+    }
+    void g.ready.then(() => this.#pumpPush(g));
+  }
+
+  async #pumpPush(g: NonNullable<DocStore["push"]>) {
+    if (g.busy || !g.face) return;
+    if (g.next === null || Math.abs(g.next) < 0.01) {
+      g.next = null;
+      if (g.done) {
+        if (g.id !== null) {
+          this.seal();
+          this.selected = g.id;
+        }
+        if (this.#push === g) this.#push = null;
+      }
+      return;
+    }
+    const d = Math.round(g.next * 1000) / 1000;
+    g.next = null;
+    g.busy = true;
+    try {
+      const op: Op = d < 0 ? "cut" : "join";
+      if (g.id === null) {
+        const before = new Set(this.doc?.features.map((f) => f.id));
+        const kind: FeatureKind = { type: "extrude", profile: g.face.profile, distance: d };
+        const transform = { position: g.face.position, rotation: g.face.rotation };
+        await this.apply(d < 0 ? "Push face" : "Pull face", [{ type: "add", kind, op, transform }], "pushpull");
+        g.id = this.doc?.features.find((f) => !before.has(f.id))?.id ?? null;
+      } else {
+        const f = this.doc?.features.find((x) => x.id === g.id);
+        if (f && f.kind.type === "extrude" && f.kind.distance !== d) {
+          const edits: Edit[] = [{ type: "setKind", id: f.id, kind: { ...f.kind, distance: d } }];
+          if (f.op !== op) edits.push({ type: "setOp", id: f.id, op });
+          await this.apply(d < 0 ? "Push face" : "Pull face", edits, "pushpull");
+        }
+      }
+    } finally {
+      g.busy = false;
+    }
+    void this.#pumpPush(g);
+  }
+
+  get push() {
+    return this.#push;
   }
 
   mirror(id: number, axis: 0 | 1 | 2) {
