@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import FeatureList from "./lib/components/FeatureList.svelte";
+  import PrintChecks from "./lib/components/PrintChecks.svelte";
   import Inspector from "./lib/components/Inspector.svelte";
   import ModelView from "./lib/components/ModelView.svelte";
   import PerfView from "./lib/components/PerfView.svelte";
@@ -110,7 +111,7 @@
       <span></span>
     {:else if ui.view === "model"}
       <div class="model">
-        <div class="left"><FeatureList /></div>
+        <div class="left"><FeatureList /><PrintChecks /></div>
         <ModelView />
         <div class="right"><Inspector /></div>
       </div>

@@ -2,6 +2,7 @@
 //! geometry the viewport draws. No Tauri here, so all of it is testable with
 //! `cargo test -p shim-core` on any machine.
 
+pub mod checks;
 pub mod document;
 pub mod eval;
 pub mod history;

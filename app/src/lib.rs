@@ -106,6 +106,7 @@ pub fn run(args: Args) {
             commands::doc_mesh,
             commands::doc_feature_bounds,
             commands::doc_face_at,
+            commands::doc_checks,
             files::doc_save,
             files::doc_open,
             files::doc_path,

@@ -216,6 +216,8 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       redo = [];
       revision++;
       return r(state());
+    case "doc_checks":
+      return r([{ level: "info", title: "Print checks need the desktop app", detail: "This is the browser preview.", feature: null }]);
     case "slicers":
       return r([]);
     case "doc_path":

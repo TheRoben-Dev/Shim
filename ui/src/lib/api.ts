@@ -33,6 +33,13 @@ export interface Opened {
 
 export type Slicer = "bambu" | "orca";
 
+export interface PrintCheck {
+  level: "ok" | "info" | "warn" | "error";
+  title: string;
+  detail: string;
+  feature: number | null;
+}
+
 /** A flat face picked for push/pull. */
 export interface Face {
   position: Vec3;
@@ -195,6 +202,7 @@ export const api = {
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
   docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
   docFaceAt: (body: number, tri: number) => call<Face | null>("doc_face_at", { body, tri }),
+  docChecks: () => call<PrintCheck[]>("doc_checks"),
   docSave: (path: string) => call<Opened>("doc_save", { path }),
   docOpen: (path: string) => call<Opened>("doc_open", { path }),
   docPath: () => call<string | null>("doc_path"),

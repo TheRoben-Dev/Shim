@@ -219,6 +219,13 @@ pub async fn doc_mesh(state: State<'_, AppState>) -> Result<Response, String> {
     .map_err(|e| e.to_string())
 }
 
+/// Print checks for the current part.
+#[tauri::command]
+pub async fn doc_checks(state: State<'_, AppState>) -> Result<Vec<shim_core::checks::Check>, String> {
+    let doc = session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || shim_core::checks::run(&doc)).await.map_err(|e| e.to_string())
+}
+
 /// The flat face under a clicked triangle of a body, for push/pull.
 #[tauri::command]
 pub async fn doc_face_at(
