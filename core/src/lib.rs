@@ -6,6 +6,7 @@ pub mod document;
 pub mod eval;
 pub mod history;
 pub mod mesh;
+pub mod text;
 
 pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, HoleHead, Mode, Op, Pattern, Transform};
 pub use history::{DocState, Session};

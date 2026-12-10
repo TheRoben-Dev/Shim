@@ -131,11 +131,28 @@
       {:else if f.kind.type === "hole"}
         {@const k = f.kind}
         {@const screw = screwOf(k, settings.value.fit)}
-        <div class="tabstrip choice sm wrap" role="radiogroup" aria-label="Screw size">
-          {#each SCREWS as s (s.name)}
-            <button type="button" role="radio" aria-checked={screw?.name === s.name} onclick={() => { setKind(f, `Size ${s.name}`, holeFor(s, k.head.type, settings.value.fit, k), "screw"); end(); }}>{s.name}</button>
-          {/each}
-        </div>
+        <label class="field">
+          <span class="label">Screw</span>
+          <select
+            class="input tiny"
+            value={screw?.name ?? ""}
+            onchange={(e) => {
+              const s = SCREWS.find((x) => x.name === e.currentTarget.value);
+              if (s) {
+                setKind(f, `Size ${s.name}`, holeFor(s, k.head.type, settings.value.fit, k), "screw");
+                end();
+              }
+            }}
+          >
+            <option value="">Custom</option>
+            <optgroup label="Metric">
+              {#each SCREWS.filter((s) => s.name.startsWith("M")) as s (s.name)}<option value={s.name}>{s.name}</option>{/each}
+            </optgroup>
+            <optgroup label="Imperial">
+              {#each SCREWS.filter((s) => !s.name.startsWith("M")) as s (s.name)}<option value={s.name}>{s.name}</option>{/each}
+            </optgroup>
+          </select>
+        </label>
         <MmField label="Diameter" value={k.diameter} min={0.1} onInput={(v) => setKind(f, "Diameter", { ...k, diameter: v }, "d")} onEnd={end} />
         <label class="check">
           <input type="checkbox" checked={k.through} onchange={(e) => { setKind(f, "Through", { ...k, through: e.currentTarget.checked }, "thru"); end(); }} />

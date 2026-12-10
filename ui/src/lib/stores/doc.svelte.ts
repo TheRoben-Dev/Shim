@@ -97,15 +97,15 @@ class DocStore {
     return this.#take(api.docNew(mode));
   }
 
-  async add(kind: FeatureKind, position: [number, number, number], op: Op = "join") {
+  async add(kind: FeatureKind, position: [number, number, number], op: Op = "join", name?: string) {
     const before = new Set(this.doc?.features.map((f) => f.id));
-    await this.apply(`Add ${kind.type}`, [{ type: "add", kind, op, transform: { position, rotation: [0, 0, 0] } }]);
+    await this.apply(`Add ${name ?? kind.type}`, [{ type: "add", kind, op, name, transform: { position, rotation: [0, 0, 0] } }]);
     const made = this.doc?.features.find((f) => !before.has(f.id));
     if (made) this.selected = made.id;
   }
 
   /** Adds a hole centred on top of the selected solid (or the last one), else mid-plate. */
-  async addHole(kind: FeatureKind) {
+  async addHole(kind: FeatureKind, name?: string) {
     const solids = this.doc?.features.filter((f) => f.op !== "cut" && f.kind.type !== "hole") ?? [];
     const target = solids.find((f) => f.id === this.selected) ?? solids.at(-1);
     let at: [number, number, number] = [BED.x / 2, BED.y / 2, 0];
@@ -117,7 +117,7 @@ class DocStore {
         this.#fail(e);
       }
     }
-    return this.add(kind, at, "cut");
+    return this.add(kind, at, "cut", name);
   }
 
   remove(id: number) {

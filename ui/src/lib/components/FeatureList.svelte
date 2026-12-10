@@ -4,7 +4,13 @@
   import type { Feature, FeatureKind } from "../api";
   import { BED } from "../viewport/viewport";
   import { settings } from "../stores/settings.svelte";
-  import { SCREWS, holeFor } from "../holes";
+  import { HARDWARE, HARDWARE_GROUPS, SCREWS, holeFor } from "../holes";
+
+  function addHardware(e: Event & { currentTarget: HTMLSelectElement }) {
+    const h = HARDWARE.find((x) => x.name === e.currentTarget.value);
+    e.currentTarget.value = "";
+    if (h) void docStore.addHole(h.kind(settings.value.fit), h.name);
+  }
 
   const cx = BED.x / 2;
   const cy = BED.y / 2;
@@ -63,6 +69,18 @@
       title="Screw hole on top of the selected part (M3 by default)"
       onclick={() => void docStore.addHole(holeFor(SCREWS[2], "plain", settings.value.fit))}>+ Hole</button
     >
+    {#if advanced}
+      <select class="input tiny hardware" aria-label="Add a pocket for hardware" title="Pocket for an insert, magnet, bearing or nut, on top of the selected part" onchange={addHardware}>
+        <option value="">+ Hardware…</option>
+        {#each HARDWARE_GROUPS as g (g)}
+          <optgroup label={g}>
+            {#each HARDWARE.filter((h) => h.group === g) as h (h.name)}
+              <option value={h.name}>{h.name}</option>
+            {/each}
+          </optgroup>
+        {/each}
+      </select>
+    {/if}
   </div>
   {#if features.length === 0}
     <p class="muted small empty">Add a primitive to start. Templates arrive in week 3.</p>

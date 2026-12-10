@@ -20,3 +20,13 @@ describe("hole presets", () => {
     expect(k).toMatchObject({ depth: 7, through: false, head: { type: "nutTrap", acrossFlats: 8.15 } });
   });
 });
+
+describe("hardware pockets", () => {
+  it("heat-set inserts ignore the fit, magnets use it", async () => {
+    const { HARDWARE } = await import("./holes");
+    const ins = HARDWARE.find((h) => h.name === "Insert M3 × 4")!;
+    expect(ins.kind("loose")).toMatchObject({ diameter: 4, depth: 5, through: false });
+    const mag = HARDWARE.find((h) => h.name === "Magnet 6 × 3")!;
+    expect(mag.kind("normal")).toMatchObject({ diameter: 6.6, depth: 3.2 });
+  });
+});
