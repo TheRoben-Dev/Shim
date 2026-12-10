@@ -19,7 +19,8 @@ export type FeatureKind =
   | { type: "cone"; radiusBottom: number; radiusTop: number; height: number; segments: number }
   | { type: "wedge"; size: Vec3 }
   | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
-  | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number };
+  | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
+  | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
 
 export type HoleHead =
   | { type: "plain" }

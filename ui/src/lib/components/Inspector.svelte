@@ -128,6 +128,30 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "text"}
+        {@const k = f.kind}
+        <textarea
+          class="input text"
+          rows="2"
+          maxlength="200"
+          spellcheck="false"
+          value={k.text}
+          oninput={(e) => e.currentTarget.value.trim() && setKind(f, "Text", { ...k, text: e.currentTarget.value }, "text")}
+          onblur={end}
+        ></textarea>
+        <MmField label="Letter height" value={k.size} min={0.5} onInput={(v) => setKind(f, "Letter height", { ...k, size: v }, "size")} onEnd={end} />
+        <MmField label="Height" value={k.height} min={0.1} onInput={(v) => setKind(f, "Height", { ...k, height: v }, "h")} onEnd={end} />
+        <div class="tabstrip choice sm" role="radiogroup" aria-label="Font">
+          {#each [["sans", "SANS"], ["mono", "MONO"]] as const as [id, label] (id)}
+            <button type="button" role="radio" aria-checked={k.font === id} onclick={() => k.font !== id && (setKind(f, "Font", { ...k, font: id }, "font"), end())}>{label}</button>
+          {/each}
+        </div>
+        <div class="tabstrip choice sm" role="radiogroup" aria-label="Alignment">
+          {#each [["left", "LEFT"], ["center", "CENTER"], ["right", "RIGHT"]] as const as [id, label] (id)}
+            <button type="button" role="radio" aria-checked={k.align === id} onclick={() => k.align !== id && (setKind(f, "Align", { ...k, align: id }, "align"), end())}>{label}</button>
+          {/each}
+        </div>
+        <p class="muted small">Letters 5 mm or taller print cleanly on a 0.4 mm nozzle. Set Combine to HOLE to engrave.</p>
       {:else if f.kind.type === "hole"}
         {@const k = f.kind}
         {@const screw = screwOf(k, settings.value.fit)}
@@ -258,6 +282,12 @@
 </Panel>
 
 <style>
+  textarea.text {
+    width: 100%;
+    resize: vertical;
+    font-family: var(--font-mono);
+    margin-bottom: var(--sp-2);
+  }
   .group {
     display: flex;
     flex-direction: column;

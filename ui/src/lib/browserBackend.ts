@@ -104,6 +104,12 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "text": {
+      // Preview only: a slab the rough size of the text.
+      const w = k.size * 0.7 * Math.max(...k.text.split("\n").map((l) => l.length));
+      const x = k.align === "left" ? w / 2 : k.align === "right" ? -w / 2 : 0;
+      return new BoxGeometry(w, k.size, k.height).translate(x, k.size / 2, k.height / 2);
+    }
     case "hole": {
       // Preview only: the shaft as a cylinder hanging down from the origin.
       const depth = k.through ? 40 : k.depth;

@@ -78,10 +78,7 @@ impl OutlineBuilder for Pen {
             let t = i as f64 / CURVE_STEPS as f64;
             let u = 1.0 - t;
             let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-            self.push([
-                w0 * a[0] + w1 * b[0] + w2 * c[0] + w3 * d[0],
-                w0 * a[1] + w1 * b[1] + w2 * c[1] + w3 * d[1],
-            ]);
+            self.push([w0 * a[0] + w1 * b[0] + w2 * c[0] + w3 * d[0], w0 * a[1] + w1 * b[1] + w2 * c[1] + w3 * d[1]]);
         }
     }
     fn close(&mut self) {
@@ -96,10 +93,13 @@ impl OutlineBuilder for Pen {
 /// Outlines of `text` with capitals `size` mm tall. The first line's baseline is y = 0; lines
 /// stack downwards; `align` places each line left of, around or right of x = 0. Fill non-zero.
 pub fn outline(text: &str, font: TextFont, size: f64, align: TextAlign) -> Vec<Vec<[f64; 2]>> {
-    let face = Face::parse(match font {
-        TextFont::Sans => SANS,
-        TextFont::Mono => MONO,
-    }, 0)
+    let face = Face::parse(
+        match font {
+            TextFont::Sans => SANS,
+            TextFont::Mono => MONO,
+        },
+        0,
+    )
     .expect("bundled font parses");
     let cap = face.capital_height().filter(|h| *h > 0).map_or(f64::from(face.units_per_em()) * 0.7, f64::from);
     let scale = size / cap;

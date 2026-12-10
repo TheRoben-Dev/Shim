@@ -108,6 +108,13 @@ fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
             };
             hole(diameter, depth, head, segments)
         }
+        FeatureKind::Text { ref text, size, height, font, align } => {
+            let shape = CrossSection::from_polygons_with_fill_rule(
+                &crate::text::outline(text, font, size, align),
+                manifold_csg::FillRule::NonZero,
+            );
+            Manifold::extrude(&shape, height)
+        }
     }
 }
 
@@ -473,5 +480,34 @@ mod tests {
         let bad = hole(6.0, 5.0, false, HoleHead::Countersink { diameter: 10.0, angle: 200.0 });
         assert!(bad.validate().is_err());
         assert!(hole(6.0, 5.0, false, HoleHead::Plain).validate().is_ok());
+    }
+
+    #[test]
+    fn text_extrudes_and_engraves() {
+        use crate::text::{TextAlign, TextFont};
+        let label = |t: &str| FeatureKind::Text {
+            text: t.into(),
+            size: 10.0,
+            height: 2.0,
+            font: TextFont::Sans,
+            align: TextAlign::Center,
+        };
+        let mut doc = Document::default();
+        add(&mut doc, label("SHIM"), Op::Join, [90.0, 90.0, 0.0]);
+        let raised = volume(&doc);
+        assert!(raised > 50.0 && raised < 4.0 * 10.0 * 10.0 * 2.0, "{raised}");
+        // "O" has a counter (hole): the inside must stay empty.
+        let mut o = Document::default();
+        add(&mut o, label("O"), Op::Join, [0.0, 0.0, 0.0]);
+        let ev = evaluate(&o);
+        let (lo, hi) = ev.bodies[0].mesh.bounds().unwrap();
+        let ring = volume(&o);
+        let filled = f64::from((hi[0] - lo[0]) * (hi[1] - lo[1])) * 2.0;
+        assert!(ring < 0.75 * filled, "{ring} vs {filled}");
+        // Engraved 1 mm into a plate.
+        let mut doc = Document::default();
+        add(&mut doc, FeatureKind::Box { size: [80.0, 30.0, 5.0] }, Op::Join, [50.0, 75.0, 0.0]);
+        add(&mut doc, label("SHIM"), Op::Cut, [90.0, 85.0, 4.0]);
+        assert!(close(volume(&doc), 80.0 * 30.0 * 5.0 - raised / 2.0, 1e-3));
     }
 }

@@ -20,6 +20,7 @@
     { label: "Sphere", kind: { type: "sphere", radius: 10, segments: 48 }, at: [cx, cy, 10] },
     { label: "Cone", kind: { type: "cone", radiusBottom: 10, radiusTop: 0, height: 20, segments: 64 }, at: [cx, cy, 0] },
     { label: "Wedge", kind: { type: "wedge", size: [20, 20, 10] }, at: [cx - 10, cy - 10, 0] },
+    { label: "Text", kind: { type: "text", text: "Shim", size: 10, height: 2, font: "sans", align: "center" }, at: [cx, cy, 0] },
     { label: "Tube", kind: { type: "tube", outerRadius: 10, innerRadius: 6, height: 20, segments: 64 }, at: [cx, cy, 0] },
   ];
 
@@ -42,6 +43,8 @@
         return k.size.map((v) => +v.toFixed(2)).join(" × ");
       case "tube":
         return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "text":
+        return `“${k.text.split("\n")[0]}” ${+k.size.toFixed(2)} mm`;
       case "hole":
         return `⌀ ${+k.diameter.toFixed(2)} ${k.through ? "through" : `× ${+k.depth.toFixed(2)}`}${k.head.type === "plain" ? "" : ` · ${k.head.type === "nutTrap" ? "nut" : k.head.type}`}`;
     }

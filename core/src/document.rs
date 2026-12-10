@@ -5,6 +5,7 @@
 //! Stored as JSON (later inside the 3MF). All lengths are millimetres,
 //! all angles degrees.
 
+use crate::text::{TextAlign, TextFont};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
@@ -110,6 +111,9 @@ pub enum FeatureKind {
     /// Screw hole drilled down (-Z) from the origin, which sits on the surface. `through` ignores
     /// `depth` and goes through everything below. Usually added with `Op::Cut`.
     Hole { diameter: f64, depth: f64, through: bool, head: HoleHead, segments: u32 },
+    /// Raised (or, as a cut, engraved) lettering. Capitals are `size` mm tall, standing on the
+    /// plate with the first line's baseline at y = 0, extruded `height` mm up.
+    Text { text: String, size: f64, height: f64, font: TextFont, align: TextAlign },
 }
 
 /// What a hole has at its top (surface) end.
@@ -136,6 +140,7 @@ impl FeatureKind {
             Self::Wedge { .. } => "Wedge",
             Self::Tube { .. } => "Tube",
             Self::Hole { .. } => "Hole",
+            Self::Text { .. } => "Text",
         }
     }
 
@@ -192,6 +197,16 @@ impl FeatureKind {
                 }
                 len("Height", *height)?;
                 segs(*segments)
+            }
+            Self::Text { text, size, height, .. } => {
+                if text.trim().is_empty() {
+                    return Err(Error::Invalid("text can't be empty".into()));
+                }
+                if text.chars().count() > crate::text::MAX_CHARS {
+                    return Err(Error::Invalid(format!("text can be at most {} characters", crate::text::MAX_CHARS)));
+                }
+                len("Letter height", *size)?;
+                len("Height", *height)
             }
             Self::Hole { diameter, depth, head, segments, .. } => {
                 len("Diameter", *diameter)?;
