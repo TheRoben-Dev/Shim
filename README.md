@@ -1,3 +1,73 @@
 # Shim
 
-CAD for the small things you print. Offline desktop modeller for 3D printing, Linux and macOS first. MIT licence.
+CAD for the small things you print. An offline desktop modeller for boxes, brackets, spacers and clips: Tinkercad's ease, real millimetre precision, and a tool that knows your printer. Linux and macOS first, Windows after. MIT licence.
+
+**Status: week 1 of the MVP.** The app shell, the 3D viewport, the document model with undo, and the viewport performance test are in. Modelling is limited to boxes, cylinders and spheres you can size, place and rotate; booleans (Manifold) start in week 2.
+
+## Week 1: run the viewport performance test
+
+The risk for this stack is WebGL speed in WebKitGTK on Linux. The test answers it on your machine: it orbits a 200,000-triangle part, times every frame, and gives PASS, WARN or FAIL against your display's refresh rate.
+
+**On Arch / KDE (measures your system WebKitGTK):**
+
+```sh
+git clone https://github.com/TheRoben-Dev/Shim && cd Shim
+pnpm install && pnpm tauri build --no-bundle     # needs rust, nodejs, pnpm, webkit2gtk-4.1
+scripts/perf-test.sh                             # runs auto, gpu and compat; ~2 min
+```
+
+or `cd packaging/arch && makepkg -si`, then `/usr/share/shim/perf-test.sh`. A prebuilt binary is also in the `shim-*-linux-x86_64.tar.gz` of each [release](https://github.com/TheRoben-Dev/Shim/releases). Avoid the AppImage for this test: it bundles its own WebKitGTK.
+
+The script writes `shim-perf-<time>/summary.md` (and copies it to the clipboard if `wl-copy` is installed). Paste it into the Shim project thread. Install `mesa-utils` first so the report can name your GPU; WebKit hides it from WebGL.
+
+You can also run it from inside the app (**PERF TEST** tab, then **COPY REPORT**), or one mode at a time:
+
+```sh
+shim --perf-test --render gpu --tris 200000 --seconds 8 --out ./reports
+```
+
+Exit code 0 is PASS or WARN, 2 is FAIL. Reports are also kept in `~/.local/share/dev.shim.Shim/perf/`.
+
+**What the verdict means**
+
+| Verdict | Rule (test part, lit and overhang-tinted) | Next step |
+|---|---|---|
+| PASS | ≥ 90 % of the refresh rate (capped at 60) and p95 frame ≤ 1.5 refreshes | Stay on three.js/WebGL |
+| WARN | ≥ 30 fps | Try the other render modes; if none pass, plan the fallback |
+| FAIL | < 30 fps or a software renderer | wgpu viewport (below) |
+
+The stress scene (5× the triangles) is reported for headroom but not judged.
+
+**Fallback if it fails:** the viewport moves to a native wgpu surface in a child window under the webview, with Svelte still drawing the panels around it. The document, IPC and mesh format (`SHM1`, raw f32 buffers) stay as they are; only `ui/src/lib/viewport` is replaced by a Rust renderer. That costs about a week.
+
+## Develop
+
+```sh
+pnpm install
+pnpm tauri dev          # the app
+pnpm dev                # interface only, in a browser (a JS stand-in answers for Rust)
+pnpm check && pnpm test # svelte-check, vitest
+cargo test --workspace  # core + app
+```
+
+Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf`. Arch: `webkit2gtk-4.1 gtk3 base-devel`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `core/` | `shim-core`: the document (feature list as JSON), edits and their inverses, undo history, tessellation, the `SHM1` mesh wire format. No Tauri; all tested. |
+| `app/` | The Tauri 2 app: commands, settings, Linux render modes, the `--perf-test` runner. |
+| `ui/` | Svelte 5 interface and the three.js viewport. |
+| `scripts/perf-test.sh` | Runs the performance test in each render mode and collects the reports. |
+| `packaging/` | Arch PKGBUILD and the desktop entry. |
+
+**Document model.** A document is an ordered list of features (primitive, transform, join/cut/intersect, suppressed). Every change is an `Edit`; applying one returns its inverse, and the history stores those pairs, never document copies. Dragging a field folds into one undo step until release. It will be saved as JSON inside the 3MF from week 5.
+
+**Viewport.** Z is up and the plate is Z = 0, like the slicer. The plate is the A1 mini's 180 × 180 mm. It redraws only when something changes. Meshes cross IPC as raw little-endian bytes (`tauri::ipc::Response`) and become typed-array views without a copy.
+
+**From Nightgrid.** The design tokens, theme system (SHIM is the black, graphite and red theme; NIGHTGRID is kept as an option), Panel, base and component styles, settings store, and the Linux render-mode logic for WebKitGTK (DMA-BUF and NVIDIA explicit-sync handling) come from [Nightgrid](https://github.com/TheRoben-Dev/nightgrid).
+
+## Keys
+
+`Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo, `Delete` removes the selected feature, `F` frames everything, `Esc` clears the selection. In a number field: arrows step 1 mm (Shift 10, Alt 0.1); drag the field's label to scrub.

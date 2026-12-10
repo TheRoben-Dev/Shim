@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Shim
+GenericName=CAD for 3D printing
+Comment=CAD for the small things you print
+Exec=shim
+Icon=dev.shim.Shim
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=CAD;3D;print;STL;3MF;
+StartupWMClass=shim

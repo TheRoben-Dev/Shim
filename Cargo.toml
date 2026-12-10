@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["core", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/TheRoben-Dev/Shim"
+rust-version = "1.80"
+
+[profile.dev.package."*"]
+# Geometry code is slow unoptimised; dependencies build once.
+opt-level = 2

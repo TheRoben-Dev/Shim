@@ -1,0 +1,116 @@
+/**
+ * The open document as the UI sees it. Every change is an edit sent to the
+ * Rust core, which answers with the new state; the UI never edits the
+ * document itself. Meshes are fetched as raw bytes after each change.
+ */
+import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode } from "../api";
+import { decodeMesh, type Part } from "../mesh";
+
+class DocStore {
+  state = $state<DocState | null>(null);
+  selected = $state<number | null>(null);
+  error = $state<string | null>(null);
+  parts = $state.raw<Part[]>([]);
+  /** Milliseconds the last mesh round trip took (evaluate + IPC + decode). */
+  meshMs = $state(0);
+
+  #meshBusy = false;
+  #meshAgain = false;
+  #errorTimer: ReturnType<typeof setTimeout> | undefined;
+
+  get doc() {
+    return this.state?.doc ?? null;
+  }
+
+  get mode(): Mode {
+    return this.state?.doc.mode ?? "simple";
+  }
+
+  get selectedFeature(): Feature | null {
+    return this.doc?.features.find((f) => f.id === this.selected) ?? null;
+  }
+
+  async load() {
+    await this.#take(api.docState());
+  }
+
+  async #take(p: Promise<DocState>) {
+    try {
+      const s = await p;
+      const changed = s.revision !== this.state?.revision;
+      this.state = s;
+      if (this.selected !== null && !s.doc.features.some((f) => f.id === this.selected)) this.selected = null;
+      this.error = null;
+      if (changed || this.parts.length === 0) void this.refreshMesh();
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+
+  #fail(e: unknown) {
+    this.error = errorText(e);
+    clearTimeout(this.#errorTimer);
+    this.#errorTimer = setTimeout(() => (this.error = null), 5000);
+  }
+
+  /** Coalesces: while a fetch runs, later changes cause one more fetch. */
+  async refreshMesh() {
+    if (this.#meshBusy) {
+      this.#meshAgain = true;
+      return;
+    }
+    this.#meshBusy = true;
+    try {
+      do {
+        this.#meshAgain = false;
+        const t0 = performance.now();
+        this.parts = decodeMesh(await api.docMesh());
+        this.meshMs = performance.now() - t0;
+      } while (this.#meshAgain);
+    } catch (e) {
+      this.#fail(e);
+    } finally {
+      this.#meshBusy = false;
+    }
+  }
+
+  apply(label: string, edits: Edit[], mergeKey?: string) {
+    return this.#take(api.docApply(label, edits, mergeKey));
+  }
+
+  /** End of a drag or typing burst: the next edit is a new undo step. */
+  seal() {
+    void api.docSeal();
+  }
+
+  undo() {
+    return this.#take(api.docUndo());
+  }
+
+  redo() {
+    return this.#take(api.docRedo());
+  }
+
+  newDoc(mode?: Mode) {
+    this.selected = null;
+    return this.#take(api.docNew(mode));
+  }
+
+  async add(kind: FeatureKind, position: [number, number, number]) {
+    const before = new Set(this.doc?.features.map((f) => f.id));
+    await this.apply(`Add ${kind.type}`, [{ type: "add", kind, transform: { position, rotation: [0, 0, 0] } }]);
+    const made = this.doc?.features.find((f) => !before.has(f.id));
+    if (made) this.selected = made.id;
+  }
+
+  remove(id: number) {
+    const f = this.doc?.features.find((x) => x.id === id);
+    return this.apply(`Delete ${f?.name ?? "feature"}`, [{ type: "remove", id }]);
+  }
+
+  setMode(mode: Mode) {
+    return this.apply(mode === "advanced" ? "Advanced mode" : "Simple mode", [{ type: "setMode", mode }]);
+  }
+}
+
+export const docStore = new DocStore();

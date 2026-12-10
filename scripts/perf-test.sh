@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Shim viewport performance test: runs the 200k-triangle test once per Linux
+# render mode and collects the reports into one Markdown file to paste back.
+#
+#   scripts/perf-test.sh                 # uses ./target/release/shim, or `shim` on PATH
+#   SHIM_BIN=/path/to/shim scripts/perf-test.sh
+#   MODES="gpu compat" TRIS=500000 SECONDS_PER_SCENE=8 scripts/perf-test.sh
+#
+# Each run opens a window for about 40 s. Leave it alone (don't move or cover
+# it) while it runs. Exit status: 0 if any mode passed or warned, 2 if all failed.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+bin="${SHIM_BIN:-}"
+if [[ -z "$bin" ]]; then
+  if [[ -x "$here/target/release/shim" ]]; then bin="$here/target/release/shim"
+  elif command -v shim >/dev/null; then bin="$(command -v shim)"
+  else
+    echo "No Shim binary found. Build it with 'pnpm install && pnpm tauri build --no-bundle', or set SHIM_BIN." >&2
+    exit 1
+  fi
+fi
+
+modes=(${MODES:-auto gpu compat})
+tris="${TRIS:-200000}"
+secs="${SECONDS_PER_SCENE:-8}"
+out="${OUT:-$PWD/shim-perf-$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$out"
+summary="$out/summary.md"
+
+{
+  echo "# Shim perf test, $(date -Iseconds)"
+  echo
+  echo "Binary: \`$bin\` · modes: ${modes[*]} · ${tris} triangles · ${secs} s per scene"
+  echo
+} > "$summary"
+
+any_ok=0
+for mode in "${modes[@]}"; do
+  echo "==> render mode: $mode"
+  log="$out/run-$mode.log"
+  set +e
+  "$bin" --perf-test --render "$mode" --tris "$tris" --seconds "$secs" --out "$out/$mode" >"$log" 2>&1
+  code=$?
+  set -e
+  report="$(ls -t "$out/$mode"/perf-*.md 2>/dev/null | head -1 || true)"
+  {
+    echo "---"
+    echo
+    echo "### Mode: $mode (exit $code)"
+    echo
+    if [[ -n "$report" ]]; then
+      sed 's/^## /#### /' "$report"
+    else
+      echo "No report: Shim stopped before finishing. Last log lines:"
+      echo
+      echo '```'
+      tail -n 20 "$log"
+      echo '```'
+    fi
+    echo
+  } >> "$summary"
+  [[ $code -eq 0 ]] && any_ok=1
+  head -n 3 "${report:-$log}" | sed 's/^/    /'
+done
+
+echo
+echo "Done. Paste this file into the Shim thread:"
+echo "  $summary"
+command -v wl-copy >/dev/null && wl-copy < "$summary" && echo "(also copied to the clipboard)"
+[[ $any_ok -eq 1 ]] || exit 2

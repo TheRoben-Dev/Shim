@@ -1,0 +1,462 @@
+//! The document: an ordered list of features. Every change goes through an
+//! [`Edit`], and applying an edit returns the edit that undoes it, so the
+//! history never has to copy the whole document.
+//!
+//! Stored as JSON (later inside the 3MF). All lengths are millimetres,
+//! all angles degrees.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Result};
+
+/// Bumped when the stored JSON changes shape; older files are migrated on load.
+pub const FORMAT: u32 = 1;
+
+/// Largest size we accept for any length. Far beyond any bed, small enough
+/// that a typo (an extra zero or three) is caught instead of built.
+pub const MAX_MM: f64 = 10_000.0;
+
+pub type FeatureId = u32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Simple,
+    Advanced,
+}
+
+/// How a feature's solid combines with the ones before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Op {
+    /// Union with the part so far.
+    #[default]
+    Join,
+    /// Subtract from the part so far.
+    Cut,
+    /// Keep only the overlap.
+    Intersect,
+    /// A separate body (no boolean).
+    New,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Transform {
+    /// Position of the feature's origin, mm. Z is up (the build plate is Z = 0).
+    pub position: [f64; 3],
+    /// Rotation about X, then Y, then Z, degrees.
+    pub rotation: [f64; 3],
+}
+
+/// What a feature makes. Week 1 has the three primitives the viewport needs;
+/// templates, holes, text and booleans join this enum as they land.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FeatureKind {
+    /// Box with one corner at the origin, sitting on the plate.
+    Box { size: [f64; 3] },
+    /// Cylinder standing on the plate, centred on the origin.
+    Cylinder { radius: f64, height: f64, segments: u32 },
+    /// Sphere centred on the origin.
+    Sphere { radius: f64, segments: u32 },
+}
+
+impl FeatureKind {
+    pub fn default_name(&self) -> &'static str {
+        match self {
+            Self::Box { .. } => "Box",
+            Self::Cylinder { .. } => "Cylinder",
+            Self::Sphere { .. } => "Sphere",
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let len = |what: &str, v: f64| {
+            if !v.is_finite() || v <= 0.0 {
+                Err(Error::Invalid(format!("{what} must be more than 0 mm")))
+            } else if v > MAX_MM {
+                Err(Error::Invalid(format!("{what} can be at most {MAX_MM} mm")))
+            } else {
+                Ok(())
+            }
+        };
+        let segs = |s: u32| {
+            if (3..=512).contains(&s) {
+                Ok(())
+            } else {
+                Err(Error::Invalid("segments must be between 3 and 512".into()))
+            }
+        };
+        match self {
+            Self::Box { size } => {
+                len("Width", size[0])?;
+                len("Depth", size[1])?;
+                len("Height", size[2])
+            }
+            Self::Cylinder { radius, height, segments } => {
+                len("Radius", *radius)?;
+                len("Height", *height)?;
+                segs(*segments)
+            }
+            Self::Sphere { radius, segments } => {
+                len("Radius", *radius)?;
+                segs(*segments)
+            }
+        }
+    }
+}
+
+impl Transform {
+    pub fn validate(&self) -> Result<()> {
+        if self.position.iter().chain(&self.rotation).all(|v| v.is_finite())
+            && self.position.iter().all(|v| v.abs() <= MAX_MM)
+        {
+            Ok(())
+        } else {
+            Err(Error::Invalid("position and rotation must be numbers within range".into()))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feature {
+    pub id: FeatureId,
+    pub name: String,
+    #[serde(default)]
+    pub op: Op,
+    /// Skipped when the part is built, but kept in the list.
+    #[serde(default)]
+    pub suppressed: bool,
+    #[serde(default)]
+    pub transform: Transform,
+    pub kind: FeatureKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub format: u32,
+    pub name: String,
+    #[serde(default)]
+    pub mode: Mode,
+    pub features: Vec<Feature>,
+    /// Next id to hand out. Ids are never reused within a document, so an
+    /// edit recorded in the history always names the same feature.
+    pub next_id: FeatureId,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self { format: FORMAT, name: "Untitled".into(), mode: Mode::Simple, features: Vec::new(), next_id: 1 }
+    }
+}
+
+/// One change to a document. The UI sends these; `apply` returns the inverse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Edit {
+    /// Add a new feature (gets the next id). `index` defaults to the end.
+    Add {
+        kind: FeatureKind,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        op: Op,
+        #[serde(default)]
+        transform: Transform,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Put back an exact feature (what undoing a removal does).
+    Insert {
+        feature: Feature,
+        index: usize,
+    },
+    Remove {
+        id: FeatureId,
+    },
+    SetKind {
+        id: FeatureId,
+        kind: FeatureKind,
+    },
+    SetTransform {
+        id: FeatureId,
+        transform: Transform,
+    },
+    Rename {
+        id: FeatureId,
+        name: String,
+    },
+    SetOp {
+        id: FeatureId,
+        op: Op,
+    },
+    SetSuppressed {
+        id: FeatureId,
+        suppressed: bool,
+    },
+    /// Move a feature to a new position in the list.
+    Reorder {
+        id: FeatureId,
+        index: usize,
+    },
+    SetMode {
+        mode: Mode,
+    },
+    SetName {
+        name: String,
+    },
+}
+
+/// What applying an edit did: the edit as it should be replayed (an `Add`
+/// becomes the `Insert` of the feature it made, so redo keeps the same id),
+/// and the edit that reverses it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    pub forward: Edit,
+    pub inverse: Edit,
+}
+
+impl Document {
+    pub fn index_of(&self, id: FeatureId) -> Result<usize> {
+        self.features.iter().position(|f| f.id == id).ok_or(Error::NoFeature(id))
+    }
+
+    pub fn feature(&self, id: FeatureId) -> Option<&Feature> {
+        self.features.iter().find(|f| f.id == id)
+    }
+
+    fn feature_mut(&mut self, id: FeatureId) -> Result<&mut Feature> {
+        self.features.iter_mut().find(|f| f.id == id).ok_or(Error::NoFeature(id))
+    }
+
+    /// Applies one edit. On error the document is unchanged.
+    pub fn apply(&mut self, edit: Edit) -> Result<Applied> {
+        match edit {
+            Edit::Add { kind, name, op, transform, index } => {
+                kind.validate()?;
+                transform.validate()?;
+                let index = index.unwrap_or(self.features.len()).min(self.features.len());
+                let id = self.next_id;
+                let name =
+                    name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.unique_name(kind.default_name()));
+                let feature = Feature { id, name, op, suppressed: false, transform, kind };
+                self.next_id += 1;
+                self.features.insert(index, feature.clone());
+                Ok(Applied { forward: Edit::Insert { feature, index }, inverse: Edit::Remove { id } })
+            }
+            Edit::Insert { feature, index } => {
+                feature.kind.validate()?;
+                feature.transform.validate()?;
+                if self.feature(feature.id).is_some() {
+                    return Err(Error::Invalid(format!("feature {} already exists", feature.id)));
+                }
+                let index = index.min(self.features.len());
+                let id = feature.id;
+                self.next_id = self.next_id.max(id + 1);
+                self.features.insert(index, feature.clone());
+                Ok(Applied { forward: Edit::Insert { feature, index }, inverse: Edit::Remove { id } })
+            }
+            Edit::Remove { id } => {
+                let index = self.index_of(id)?;
+                let feature = self.features.remove(index);
+                Ok(Applied { forward: Edit::Remove { id }, inverse: Edit::Insert { feature, index } })
+            }
+            Edit::SetKind { id, kind } => {
+                kind.validate()?;
+                let f = self.feature_mut(id)?;
+                if std::mem::discriminant(&f.kind) != std::mem::discriminant(&kind) {
+                    return Err(Error::Invalid("a feature can't change type".into()));
+                }
+                let old = std::mem::replace(&mut f.kind, kind.clone());
+                Ok(Applied { forward: Edit::SetKind { id, kind }, inverse: Edit::SetKind { id, kind: old } })
+            }
+            Edit::SetTransform { id, transform } => {
+                transform.validate()?;
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.transform, transform);
+                Ok(Applied {
+                    forward: Edit::SetTransform { id, transform },
+                    inverse: Edit::SetTransform { id, transform: old },
+                })
+            }
+            Edit::Rename { id, name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Err(Error::Invalid("a name can't be empty".into()));
+                }
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.name, name.clone());
+                Ok(Applied { forward: Edit::Rename { id, name }, inverse: Edit::Rename { id, name: old } })
+            }
+            Edit::SetOp { id, op } => {
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.op, op);
+                Ok(Applied { forward: Edit::SetOp { id, op }, inverse: Edit::SetOp { id, op: old } })
+            }
+            Edit::SetSuppressed { id, suppressed } => {
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.suppressed, suppressed);
+                Ok(Applied {
+                    forward: Edit::SetSuppressed { id, suppressed },
+                    inverse: Edit::SetSuppressed { id, suppressed: old },
+                })
+            }
+            Edit::Reorder { id, index } => {
+                let from = self.index_of(id)?;
+                let f = self.features.remove(from);
+                let to = index.min(self.features.len());
+                self.features.insert(to, f);
+                Ok(Applied { forward: Edit::Reorder { id, index: to }, inverse: Edit::Reorder { id, index: from } })
+            }
+            Edit::SetMode { mode } => {
+                let old = std::mem::replace(&mut self.mode, mode);
+                Ok(Applied { forward: Edit::SetMode { mode }, inverse: Edit::SetMode { mode: old } })
+            }
+            Edit::SetName { name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Err(Error::Invalid("a name can't be empty".into()));
+                }
+                let old = std::mem::replace(&mut self.name, name.clone());
+                Ok(Applied { forward: Edit::SetName { name }, inverse: Edit::SetName { name: old } })
+            }
+        }
+    }
+
+    /// "Box", "Box 2", "Box 3"… so new features are told apart in the list.
+    fn unique_name(&self, base: &str) -> String {
+        let taken = |n: &str| self.features.iter().any(|f| f.name == n);
+        if !taken(base) {
+            return base.to_string();
+        }
+        (2..).map(|i| format!("{base} {i}")).find(|n| !taken(n)).expect("unbounded")
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("document always serialises")
+    }
+
+    pub fn from_json(s: &str) -> Result<Self> {
+        let v: serde_json::Value = serde_json::from_str(s).map_err(|e| Error::Parse(e.to_string()))?;
+        let format = v.get("format").and_then(|f| f.as_u64()).unwrap_or(0) as u32;
+        if format > FORMAT {
+            return Err(Error::NewerFormat(format));
+        }
+        let mut doc: Document = serde_json::from_value(v).map_err(|e| Error::Parse(e.to_string()))?;
+        doc.format = FORMAT;
+        for f in &doc.features {
+            f.kind.validate()?;
+            f.transform.validate()?;
+        }
+        let max = doc.features.iter().map(|f| f.id).max().unwrap_or(0);
+        doc.next_id = doc.next_id.max(max + 1);
+        Ok(doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub fn add_box(doc: &mut Document) -> FeatureId {
+        let a = doc
+            .apply(Edit::Add {
+                kind: FeatureKind::Box { size: [20.0, 10.0, 5.0] },
+                name: None,
+                op: Op::Join,
+                transform: Transform::default(),
+                index: None,
+            })
+            .unwrap();
+        match a.forward {
+            Edit::Insert { feature, .. } => feature.id,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn every_edit_is_undone_by_its_inverse() {
+        let mut doc = Document::default();
+        let a = add_box(&mut doc);
+        let b = add_box(&mut doc);
+        let edits = vec![
+            Edit::SetKind { id: a, kind: FeatureKind::Box { size: [1.0, 2.0, 3.0] } },
+            Edit::SetTransform {
+                id: b,
+                transform: Transform { position: [5.0, 0.0, 0.0], rotation: [0.0, 0.0, 45.0] },
+            },
+            Edit::Rename { id: a, name: "Base".into() },
+            Edit::SetOp { id: b, op: Op::Cut },
+            Edit::SetSuppressed { id: b, suppressed: true },
+            Edit::Reorder { id: b, index: 0 },
+            Edit::SetMode { mode: Mode::Advanced },
+            Edit::SetName { name: "Tray".into() },
+            Edit::Remove { id: a },
+        ];
+        for e in edits {
+            let before = doc.clone();
+            let applied = doc.apply(e.clone()).unwrap();
+            assert_ne!(doc, before, "{e:?} changed nothing");
+            doc.apply(applied.inverse).unwrap();
+            // next_id may only grow; everything else is back.
+            assert_eq!(doc, before, "{e:?} wasn't reversed");
+            doc.apply(applied.forward).unwrap();
+        }
+    }
+
+    #[test]
+    fn names_are_made_unique_and_ids_never_reused() {
+        let mut doc = Document::default();
+        let a = add_box(&mut doc);
+        let b = add_box(&mut doc);
+        assert_eq!(doc.features[1].name, "Box 2");
+        doc.apply(Edit::Remove { id: b }).unwrap();
+        let c = add_box(&mut doc);
+        assert!(c > b && b > a);
+    }
+
+    #[test]
+    fn bad_values_are_refused_and_change_nothing() {
+        let mut doc = Document::default();
+        let a = add_box(&mut doc);
+        let before = doc.clone();
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, MAX_MM * 2.0] {
+            assert!(doc.apply(Edit::SetKind { id: a, kind: FeatureKind::Box { size: [bad, 1.0, 1.0] } }).is_err());
+        }
+        assert!(doc.apply(Edit::SetKind { id: a, kind: FeatureKind::Sphere { radius: 1.0, segments: 16 } }).is_err());
+        assert!(doc.apply(Edit::Rename { id: a, name: "  ".into() }).is_err());
+        assert_eq!(doc.apply(Edit::Remove { id: 99 }), Err(Error::NoFeature(99)));
+        assert_eq!(doc, before);
+    }
+
+    #[test]
+    fn json_round_trips_and_refuses_newer_formats() {
+        let mut doc = Document::default();
+        add_box(&mut doc);
+        doc.apply(Edit::Add {
+            kind: FeatureKind::Cylinder { radius: 3.0, height: 10.0, segments: 48 },
+            name: Some("Post".into()),
+            op: Op::Cut,
+            transform: Transform { position: [10.0, 5.0, 0.0], rotation: [0.0; 3] },
+            index: Some(0),
+        })
+        .unwrap();
+        let json = doc.to_json();
+        assert!(json.contains("\"type\": \"cylinder\""), "{json}");
+        assert_eq!(Document::from_json(&json).unwrap(), doc);
+        let newer = json.replace("\"format\": 1", "\"format\": 99");
+        assert_eq!(Document::from_json(&newer), Err(Error::NewerFormat(99)));
+    }
+
+    #[test]
+    fn edits_read_the_json_the_ui_sends() {
+        let e: Edit = serde_json::from_str(r#"{"type":"add","kind":{"type":"box","size":[1,2,3]}}"#).unwrap();
+        assert!(matches!(e, Edit::Add { index: None, op: Op::Join, .. }));
+        let e: Edit = serde_json::from_str(r#"{"type":"setSuppressed","id":3,"suppressed":true}"#).unwrap();
+        assert_eq!(e, Edit::SetSuppressed { id: 3, suppressed: true });
+    }
+}

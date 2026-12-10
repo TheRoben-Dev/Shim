@@ -1,0 +1,155 @@
+/**
+ * The Rust backend, typed. Shapes mirror app/src and core/src (camelCase).
+ * Outside the app (vite dev in a browser) a small in-page stand-in answers
+ * instead, so the interface and the performance test can run in any browser
+ * for comparison; it is never part of the app build's behaviour.
+ */
+
+import { invoke } from "@tauri-apps/api/core";
+
+export type Mode = "simple" | "advanced";
+export type Op = "join" | "cut" | "intersect" | "new";
+export type RenderMode = "auto" | "gpu" | "compat" | "software";
+export type Vec3 = [number, number, number];
+
+export type FeatureKind =
+  | { type: "box"; size: Vec3 }
+  | { type: "cylinder"; radius: number; height: number; segments: number }
+  | { type: "sphere"; radius: number; segments: number };
+
+export interface Transform {
+  position: Vec3;
+  rotation: Vec3;
+}
+
+export interface Feature {
+  id: number;
+  name: string;
+  op: Op;
+  suppressed: boolean;
+  transform: Transform;
+  kind: FeatureKind;
+}
+
+export interface Document {
+  format: number;
+  name: string;
+  mode: Mode;
+  features: Feature[];
+  nextId: number;
+}
+
+export type Edit =
+  | { type: "add"; kind: FeatureKind; name?: string; op?: Op; transform?: Transform; index?: number }
+  | { type: "remove"; id: number }
+  | { type: "setKind"; id: number; kind: FeatureKind }
+  | { type: "setTransform"; id: number; transform: Transform }
+  | { type: "rename"; id: number; name: string }
+  | { type: "setOp"; id: number; op: Op }
+  | { type: "setSuppressed"; id: number; suppressed: boolean }
+  | { type: "reorder"; id: number; index: number }
+  | { type: "setMode"; mode: Mode }
+  | { type: "setName"; name: string };
+
+export interface DocState {
+  doc: Document;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  dirty: boolean;
+  revision: number;
+}
+
+export interface RenderInfo {
+  supported: boolean;
+  chosen: RenderMode;
+  applied: RenderMode;
+  pending: RenderMode | null;
+  envOverride: string | null;
+  nvidia: boolean;
+  wayland: boolean;
+  slow: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  os: string;
+  arch: string;
+  osName: string | null;
+  kernel: string | null;
+  desktop: string | null;
+  sessionType: string | null;
+  webkit: string | null;
+  nvidiaDriver: string | null;
+  gpus: string[];
+  glRenderer: string | null;
+  appimage: boolean;
+  dataDir: string | null;
+  render: RenderInfo;
+}
+
+export interface AppSettings {
+  theme: string;
+  uiScale: number;
+  reduceEffects: boolean;
+  defaultMode: Mode;
+  pixelRatio: number;
+  antialias: boolean;
+  showFps: boolean;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: "shim",
+  uiScale: 100,
+  reduceEffects: false,
+  defaultMode: "simple",
+  pixelRatio: 0,
+  antialias: true,
+  showFps: false,
+};
+
+export interface PerfConfig {
+  triangles: number;
+  seconds: number;
+  outDir: string | null;
+}
+
+export const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+let browserCall: Promise<Call> | null = null;
+const call: Call = (cmd, args) => {
+  if (inApp) return invoke(cmd, args);
+  browserCall ??= import("./browserBackend").then((m) => m.call);
+  return browserCall.then((c) => c(cmd, args));
+};
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+  appExit: (code: number) => call<void>("app_exit", { code }),
+  settingsGet: () => call<AppSettings>("settings_get"),
+  settingsSet: (settings: AppSettings) => call<AppSettings>("settings_set", { settings }),
+  renderModeSet: (mode: RenderMode) => call<RenderInfo>("render_mode_set", { mode }),
+
+  docState: () => call<DocState>("doc_state"),
+  docApply: (label: string, edits: Edit[], mergeKey?: string) =>
+    call<DocState>("doc_apply", { args: { label, edits, mergeKey: mergeKey ?? null } }),
+  docSeal: () => call<void>("doc_seal"),
+  docUndo: () => call<DocState>("doc_undo"),
+  docRedo: () => call<DocState>("doc_redo"),
+  docNew: (mode?: Mode) => call<DocState>("doc_new", { mode: mode ?? null }),
+  /** `SHM1` bytes; decode with `decodeMesh`. */
+  docMesh: () => call<ArrayBuffer>("doc_mesh"),
+
+  perfMesh: (triangles: number) => call<ArrayBuffer>("perf_mesh", { triangles }),
+  perfAutorun: () => call<PerfConfig | null>("perf_autorun"),
+  perfReportSave: (stamp: string, markdown: string, json: string) =>
+    call<{ paths: string[] }>("perf_report_save", { stamp, markdown, json }),
+};
+
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  return String((e as { message?: string })?.message ?? e);
+}

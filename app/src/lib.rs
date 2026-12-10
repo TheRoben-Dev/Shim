@@ -1,0 +1,123 @@
+//! The Tauri app: window, settings, and the commands the UI calls. Geometry
+//! and the document live in `shim-core`; this crate only wires them up.
+
+mod commands;
+mod perf;
+mod platform;
+mod settings;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use platform::RenderMode;
+
+pub const IDENTIFIER: &str = "dev.shim.Shim";
+
+pub const HELP: &str = "Shim: CAD for the small things you print
+
+Usage: shim [options]
+
+  --perf-test           Run the viewport performance test, write a report and quit
+  --tris <n>            Triangles in the test part (default 200000)
+  --seconds <n>         Seconds per test scene (default 8)
+  --out <dir>           Also write the report into this folder
+  --render <mode>       Linux: auto, gpu, compat or software for this run only
+  -h, --help            Show this help";
+
+/// Where settings and reports live: `~/.local/share/dev.shim.Shim` on Linux,
+/// `~/Library/Application Support/dev.shim.Shim` on macOS (Tauri's
+/// app data folder for this identifier).
+pub fn data_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join(IDENTIFIER))
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Args {
+    pub help: bool,
+    pub perf: Option<perf::PerfConfig>,
+    pub render: Option<RenderMode>,
+}
+
+impl Args {
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Self {
+        let mut out = Args::default();
+        let mut perf = perf::PerfConfig::default();
+        let mut want_perf = false;
+        let mut it = args.into_iter();
+        while let Some(a) = it.next() {
+            let (key, inline) = match a.split_once('=') {
+                Some((k, v)) => (k.to_string(), Some(v.to_string())),
+                None => (a.clone(), None),
+            };
+            let mut value = || inline.clone().or_else(|| it.next());
+            match key.as_str() {
+                "-h" | "--help" => out.help = true,
+                "--perf-test" => want_perf = true,
+                "--tris" => {
+                    perf.triangles = value().and_then(|v| v.replace('_', "").parse().ok()).unwrap_or(perf.triangles)
+                }
+                "--seconds" => perf.seconds = value().and_then(|v| v.parse().ok()).unwrap_or(perf.seconds),
+                "--out" => perf.out_dir = value(),
+                "--render" => out.render = value().and_then(|v| RenderMode::parse(&v)),
+                _ => {}
+            }
+        }
+        perf.triangles = perf.triangles.clamp(1_000, 5_000_000);
+        perf.seconds = perf.seconds.clamp(2, 60);
+        if want_perf {
+            out.perf = Some(perf);
+        }
+        out
+    }
+}
+
+pub struct AppState {
+    pub session: Mutex<shim_core::Session>,
+    pub perf: Option<perf::PerfConfig>,
+}
+
+pub fn run(args: Args) {
+    platform::apply_webview_workarounds(args.render);
+
+    tauri::Builder::default()
+        .manage(AppState { session: Mutex::new(shim_core::Session::default()), perf: args.perf })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::app_exit,
+            settings::settings_get,
+            settings::settings_set,
+            platform::render_mode_set,
+            commands::doc_state,
+            commands::doc_apply,
+            commands::doc_seal,
+            commands::doc_undo,
+            commands::doc_redo,
+            commands::doc_new,
+            commands::doc_mesh,
+            perf::perf_mesh,
+            perf::perf_autorun,
+            perf::perf_report_save,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Shim");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(s: &str) -> Args {
+        Args::parse(s.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn parses_the_perf_flags() {
+        assert_eq!(parse(""), Args::default());
+        let a = parse("--perf-test --tris 1_000_000 --seconds=5 --out /tmp/r --render compat");
+        let p = a.perf.unwrap();
+        assert_eq!((p.triangles, p.seconds, p.out_dir.as_deref()), (1_000_000, 5, Some("/tmp/r")));
+        assert_eq!(a.render, Some(RenderMode::Compat));
+        assert!(parse("--tris 5").perf.is_none(), "options alone don't start the test");
+        assert_eq!(parse("--perf-test --tris 5").perf.unwrap().triangles, 1_000, "clamped");
+    }
+}
