@@ -4,6 +4,7 @@
   import { docStore } from "../stores/doc.svelte";
   import { settings } from "../stores/settings.svelte";
   import { SCREWS, holeFor, headFor, screwOf, type HeadType } from "../holes";
+  import { fieldValue, specOf, withField } from "../templates";
   import type { Feature, FeatureKind, HoleHead, Op, Pattern, Vec3 } from "../api";
 
   const f = $derived(docStore.selectedFeature);
@@ -128,6 +129,36 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "template"}
+        {@const k = f.kind}
+        {@const spec = specOf(k.part)}
+        {#each spec.fields.filter((x) => advanced || !("advanced" in x && x.advanced)) as field (field.label)}
+          {@const v = fieldValue(k.part, field)}
+          {#if field.type === "bool"}
+            <label class="check">
+              <input type="checkbox" checked={v as boolean} onchange={(e) => { setKind(f, field.label, { type: "template", part: withField(k.part, field, e.currentTarget.checked) }, field.label); end(); }} />
+              <span class="label">{field.label}</span>
+            </label>
+          {:else if field.type === "choice"}
+            <div class="tabstrip choice sm" role="radiogroup" aria-label={field.label}>
+              {#each field.options as o (o)}
+                <button type="button" role="radio" aria-checked={v === o} onclick={() => { setKind(f, field.label, { type: "template", part: withField(k.part, field, o) }, field.label); end(); }}>{o}</button>
+              {/each}
+            </div>
+          {:else}
+            <MmField
+              label={field.label}
+              value={v as number}
+              unit={field.type === "int" ? "" : field.type === "deg" ? "°" : "mm"}
+              digits={field.type === "int" ? 0 : undefined}
+              min={"min" in field ? field.min : 0.1}
+              max={"max" in field ? field.max : undefined}
+              onInput={(n) => setKind(f, field.label, { type: "template", part: withField(k.part, field, field.type === "int" ? Math.round(n) : n) }, field.label)}
+              onEnd={end}
+            />
+          {/if}
+        {/each}
+        <p class="muted small">{spec.hint}.</p>
       {:else if f.kind.type === "text"}
         {@const k = f.kind}
         <textarea

@@ -108,6 +108,7 @@ fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
             };
             hole(diameter, depth, head, segments)
         }
+        FeatureKind::Template { ref part } => part.solid(),
         FeatureKind::Text { ref text, size, height, font, align } => {
             let shape = CrossSection::from_polygons_with_fill_rule(
                 &crate::text::outline(text, font, size, align),

@@ -12,6 +12,8 @@ export type Op = "join" | "cut" | "intersect" | "new";
 export type RenderMode = "auto" | "gpu" | "compat" | "software";
 export type Vec3 = [number, number, number];
 
+import type { TemplatePart } from "./templates";
+
 export type FeatureKind =
   | { type: "box"; size: Vec3 }
   | { type: "cylinder"; radius: number; height: number; segments: number }
@@ -20,6 +22,7 @@ export type FeatureKind =
   | { type: "wedge"; size: Vec3 }
   | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
   | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
+  | { type: "template"; part: TemplatePart }
   | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
 
 export type HoleHead =

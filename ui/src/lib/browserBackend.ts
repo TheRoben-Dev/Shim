@@ -104,6 +104,9 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "template":
+      // Preview only: the real shapes come from the Rust core.
+      return new BoxGeometry(40, 40, 20).translate(20, 20, 10);
     case "text": {
       // Preview only: a slab the rough size of the text.
       const w = k.size * 0.7 * Math.max(...k.text.split("\n").map((l) => l.length));

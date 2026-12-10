@@ -5,6 +5,7 @@
 //! Stored as JSON (later inside the 3MF). All lengths are millimetres,
 //! all angles degrees.
 
+use crate::templates::Template;
 use crate::text::{TextAlign, TextFont};
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,8 @@ pub enum FeatureKind {
     /// Raised (or, as a cut, engraved) lettering. Capitals are `size` mm tall, standing on the
     /// plate with the first line's baseline at y = 0, extruded `height` mm up.
     Text { text: String, size: f64, height: f64, font: TextFont, align: TextAlign },
+    /// A ready-made part (box with lid, Gridfinity bin, bracket …).
+    Template { part: Template },
 }
 
 /// What a hole has at its top (surface) end.
@@ -141,6 +144,7 @@ impl FeatureKind {
             Self::Tube { .. } => "Tube",
             Self::Hole { .. } => "Hole",
             Self::Text { .. } => "Text",
+            Self::Template { part } => part.default_name(),
         }
     }
 
@@ -198,6 +202,7 @@ impl FeatureKind {
                 len("Height", *height)?;
                 segs(*segments)
             }
+            Self::Template { part } => part.validate(),
             Self::Text { text, size, height, .. } => {
                 if text.trim().is_empty() {
                     return Err(Error::Invalid("text can't be empty".into()));

@@ -5,6 +5,15 @@
   import { BED } from "../viewport/viewport";
   import { settings } from "../stores/settings.svelte";
   import { HARDWARE, HARDWARE_GROUPS, SCREWS, holeFor } from "../holes";
+  import { TEMPLATES, specOf, templateKind } from "../templates";
+
+  async function addTemplate(e: Event & { currentTarget: HTMLSelectElement }) {
+    const t = TEMPLATES.find((x) => x.name === e.currentTarget.value);
+    e.currentTarget.value = "";
+    if (!t) return;
+    await docStore.add(templateKind(t, settings.value.fit), [0, 0, 0]);
+    if (docStore.selected !== null) await docStore.arrange(docStore.selected, "center");
+  }
 
   function addHardware(e: Event & { currentTarget: HTMLSelectElement }) {
     const h = HARDWARE.find((x) => x.name === e.currentTarget.value);
@@ -43,6 +52,8 @@
         return k.size.map((v) => +v.toFixed(2)).join(" × ");
       case "tube":
         return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "template":
+        return f.name === specOf(k.part).label ? "template" : specOf(k.part).label;
       case "text":
         return `“${k.text.split("\n")[0]}” ${+k.size.toFixed(2)} mm`;
       case "hole":
@@ -72,6 +83,12 @@
       title="Screw hole on top of the selected part (M3 by default)"
       onclick={() => void docStore.addHole(holeFor(SCREWS[2], "plain", settings.value.fit))}>+ Hole</button
     >
+    <select class="input tiny template" aria-label="Add a template part" onchange={addTemplate}>
+      <option value="">+ Template…</option>
+      {#each TEMPLATES as t (t.name)}
+        <option value={t.name} title={t.hint}>{t.label}</option>
+      {/each}
+    </select>
     {#if advanced}
       <select class="input tiny hardware" aria-label="Add a pocket for hardware" title="Pocket for an insert, magnet, bearing or nut, on top of the selected part" onchange={addHardware}>
         <option value="">+ Hardware…</option>
