@@ -1,0 +1,192 @@
+//! Open, save, export and send-to-slicer. Paths come from the UI's native file dialogs.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+use shim_core::{eval::evaluate, io, DocState, Session};
+use tauri::State;
+
+use crate::AppState;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Writes next to the target, then renames, so a crash never leaves half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension(format!("shim-tmp-{}", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(err)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opened {
+    pub state: DocState,
+    pub path: String,
+}
+
+/// Saves the document as a Shim 3MF (mesh plus feature list) and names it after the file.
+#[tauri::command]
+pub async fn doc_save(state: State<'_, AppState>, path: String) -> Result<Opened, String> {
+    let path = PathBuf::from(path);
+    let mut doc = crate::commands::session(&state).doc.clone();
+    doc.name = stem(&path);
+    let p = path.clone();
+    let name = doc.name.clone();
+    let saved = doc.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = io::threemf(&evaluate(&saved), &name, Some(&saved)).map_err(err)?;
+        write_atomic(&p, &bytes)
+    })
+    .await
+    .map_err(err)??;
+    let mut s = crate::commands::session(&state);
+    if s.doc.name != doc.name {
+        // The name follows the file; not an undoable edit.
+        s.doc.name = doc.name;
+    }
+    s.mark_saved();
+    *state.path.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+    Ok(Opened { state: s.state(), path: path.display().to_string() })
+}
+
+#[tauri::command]
+pub fn doc_open(state: State<'_, AppState>, path: String) -> Result<Opened, String> {
+    let path = PathBuf::from(path);
+    let bytes = std::fs::read(&path).map_err(err)?;
+    let mut doc = io::open_3mf(&bytes).map_err(err)?;
+    doc.name = stem(&path);
+    let mut s = crate::commands::session(&state);
+    *s = Session::new(doc);
+    *state.path.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+    Ok(Opened { state: s.state(), path: path.display().to_string() })
+}
+
+/// The file the document was last opened from or saved to.
+#[tauri::command]
+pub fn doc_path(state: State<'_, AppState>) -> Option<String> {
+    state.path.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| p.display().to_string())
+}
+
+/// Mesh only: "stl" or "3mf" (a 3MF without the feature list).
+#[tauri::command]
+pub async fn doc_export(state: State<'_, AppState>, path: String, format: String) -> Result<(), String> {
+    let doc = crate::commands::session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ev = evaluate(&doc);
+        if ev.bodies.is_empty() {
+            return Err("nothing to export: the part is empty".to_string());
+        }
+        let bytes = match format.as_str() {
+            "stl" => io::stl(&ev),
+            "3mf" => io::threemf(&ev, &doc.name, None).map_err(err)?,
+            other => return Err(format!("unknown format {other}")),
+        };
+        write_atomic(Path::new(&path), &bytes)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Slicer {
+    Bambu,
+    Orca,
+}
+
+/// How to start a slicer with a file: a program plus the arguments before the file.
+fn launchers(slicer: Slicer) -> Vec<(String, Vec<String>)> {
+    let v = |p: &str, a: &[&str]| (p.to_string(), a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    if cfg!(target_os = "macos") {
+        let app = match slicer {
+            Slicer::Bambu => "BambuStudio",
+            Slicer::Orca => "OrcaSlicer",
+        };
+        return vec![v("open", &["-a", app])];
+    }
+    match slicer {
+        Slicer::Bambu => {
+            vec![v("bambu-studio", &[]), v("BambuStudio", &[]), v("flatpak", &["run", "com.bambulab.BambuStudio"])]
+        }
+        Slicer::Orca => {
+            vec![v("orca-slicer", &[]), v("OrcaSlicer", &[]), v("flatpak", &["run", "io.github.softfever.OrcaSlicer"])]
+        }
+    }
+}
+
+fn on_path(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file()))
+}
+
+fn flatpak_has(app: &str) -> bool {
+    on_path("flatpak")
+        && Command::new("flatpak").args(["info", app]).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+fn macos_has(app: &str) -> bool {
+    ["/Applications", &format!("{}/Applications", std::env::var("HOME").unwrap_or_default())]
+        .iter()
+        .any(|d| Path::new(d).join(format!("{app}.app")).exists())
+}
+
+/// The first way to start `slicer` that exists here.
+fn find(slicer: Slicer) -> Option<(String, Vec<String>)> {
+    launchers(slicer).into_iter().find(|(prog, args)| match prog.as_str() {
+        "open" => macos_has(&args[1]),
+        "flatpak" => flatpak_has(&args[1]),
+        p => on_path(p),
+    })
+}
+
+/// Which slicers can be started.
+#[tauri::command]
+pub async fn slicers() -> Vec<Slicer> {
+    tauri::async_runtime::spawn_blocking(|| {
+        [Slicer::Bambu, Slicer::Orca].into_iter().filter(|s| find(*s).is_some()).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Writes the part to the data folder as 3MF and opens it in the slicer.
+#[tauri::command]
+pub async fn send_to_slicer(state: State<'_, AppState>, slicer: Slicer) -> Result<String, String> {
+    let doc = crate::commands::session(&state).doc.clone();
+    let dir = crate::data_dir().unwrap_or_else(std::env::temp_dir).join("send");
+    tauri::async_runtime::spawn_blocking(move || {
+        let ev = evaluate(&doc);
+        if ev.bodies.is_empty() {
+            return Err("nothing to send: the part is empty".to_string());
+        }
+        let (prog, mut args) = find(slicer).ok_or_else(|| {
+            match slicer {
+                Slicer::Bambu => "Bambu Studio isn't installed (looked for bambu-studio and the Flatpak)",
+                Slicer::Orca => "OrcaSlicer isn't installed (looked for orca-slicer and the Flatpak)",
+            }
+            .to_string()
+        })?;
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let safe: String =
+            doc.name.chars().map(|c| if c.is_alphanumeric() || "-_ ".contains(c) { c } else { '_' }).collect();
+        let file = dir.join(format!("{}.3mf", if safe.trim().is_empty() { "Shim part" } else { safe.trim() }));
+        write_atomic(&file, &io::threemf(&ev, &doc.name, Some(&doc)).map_err(err)?)?;
+        args.push(file.display().to_string());
+        Command::new(&prog).args(&args).spawn().map_err(|e| format!("couldn't start {prog}: {e}"))?;
+        Ok(file.display().to_string())
+    })
+    .await
+    .map_err(err)?
+}

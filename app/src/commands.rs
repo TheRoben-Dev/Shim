@@ -137,7 +137,7 @@ pub fn app_exit(app: tauri::AppHandle, code: i32) {
     app.exit(code);
 }
 
-fn session<'a>(state: &'a State<'_, AppState>) -> std::sync::MutexGuard<'a, Session> {
+pub(crate) fn session<'a>(state: &'a State<'_, AppState>) -> std::sync::MutexGuard<'a, Session> {
     // A panic while holding the lock can't leave a half-applied edit
     // (Session::apply rolls back), so a poisoned lock is still consistent.
     state.session.lock().unwrap_or_else(|e| e.into_inner())
@@ -192,6 +192,7 @@ pub fn doc_new(state: State<'_, AppState>, mode: Option<shim_core::Mode>) -> Doc
         doc.mode = m;
     }
     *s = Session::new(doc);
+    *state.path.lock().unwrap_or_else(|e| e.into_inner()) = None;
     s.state()
 }
 

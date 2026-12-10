@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { files } from "./lib/stores/files.svelte";
   import { onMount } from "svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import FeatureList from "./lib/components/FeatureList.svelte";
@@ -43,6 +44,7 @@
           ui.view = "perf";
         } else {
           await docStore.newDoc(settings.value.defaultMode);
+          void files.init();
           stopUpdates = updates.start();
         }
       } catch (e) {
@@ -62,7 +64,19 @@
     if (ui.view !== "model") return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    if (mod && k === "z" && !typing(e.target)) {
+    if (mod && k === "s") {
+      e.preventDefault();
+      void files.save(e.shiftKey);
+    } else if (mod && k === "o") {
+      e.preventDefault();
+      void files.open();
+    } else if (mod && k === "n") {
+      e.preventDefault();
+      void files.newDoc();
+    } else if (mod && k === "e") {
+      e.preventDefault();
+      void files.exportAs("stl");
+    } else if (mod && k === "z" && !typing(e.target)) {
       e.preventDefault();
       void (e.shiftKey ? docStore.redo() : docStore.undo());
     } else if (mod && k === "y" && !typing(e.target)) {

@@ -5,6 +5,7 @@
 pub mod document;
 pub mod eval;
 pub mod history;
+pub mod io;
 pub mod mesh;
 pub mod templates;
 pub mod text;

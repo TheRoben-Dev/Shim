@@ -26,6 +26,13 @@ export type FeatureKind =
   | { type: "extrude"; profile: [number, number][][]; distance: number }
   | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
 
+export interface Opened {
+  state: DocState;
+  path: string;
+}
+
+export type Slicer = "bambu" | "orca";
+
 /** A flat face picked for push/pull. */
 export interface Face {
   position: Vec3;
@@ -188,6 +195,12 @@ export const api = {
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
   docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
   docFaceAt: (body: number, tri: number) => call<Face | null>("doc_face_at", { body, tri }),
+  docSave: (path: string) => call<Opened>("doc_save", { path }),
+  docOpen: (path: string) => call<Opened>("doc_open", { path }),
+  docPath: () => call<string | null>("doc_path"),
+  docExport: (path: string, format: "stl" | "3mf") => call<void>("doc_export", { path, format }),
+  slicers: () => call<Slicer[]>("slicers"),
+  sendToSlicer: (slicer: Slicer) => call<string>("send_to_slicer", { slicer }),
 
   updateCheck: () => call<UpdateStatus>("update_check"),
   updateInstall: () => call<InstallResult>("update_install"),

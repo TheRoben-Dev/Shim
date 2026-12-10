@@ -2,6 +2,7 @@
 //! and the document live in `shim-core`; this crate only wires them up.
 
 mod commands;
+mod files;
 mod perf;
 mod platform;
 mod settings;
@@ -74,6 +75,8 @@ impl Args {
 
 pub struct AppState {
     pub session: Mutex<shim_core::Session>,
+    /// The file the document came from or was last saved to.
+    pub path: Mutex<Option<std::path::PathBuf>>,
     pub perf: Option<perf::PerfConfig>,
 }
 
@@ -82,7 +85,12 @@ pub fn run(args: Args) {
 
     tauri::Builder::default()
         .manage(update::Updater::default())
-        .manage(AppState { session: Mutex::new(shim_core::Session::default()), perf: args.perf })
+        .manage(AppState {
+            session: Mutex::new(shim_core::Session::default()),
+            path: Mutex::new(None),
+            perf: args.perf,
+        })
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::app_exit,
@@ -98,6 +106,12 @@ pub fn run(args: Args) {
             commands::doc_mesh,
             commands::doc_feature_bounds,
             commands::doc_face_at,
+            files::doc_save,
+            files::doc_open,
+            files::doc_path,
+            files::doc_export,
+            files::slicers,
+            files::send_to_slicer,
             perf::perf_mesh,
             perf::perf_autorun,
             perf::perf_report_save,

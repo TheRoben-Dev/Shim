@@ -216,6 +216,15 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       redo = [];
       revision++;
       return r(state());
+    case "slicers":
+      return r([]);
+    case "doc_path":
+      return r(null);
+    case "doc_save":
+    case "doc_open":
+    case "doc_export":
+    case "send_to_slicer":
+      throw new Error("Files need the desktop app (this is the browser preview).");
     case "doc_face_at":
       // Push/pull needs the real kernel.
       return r(null);
