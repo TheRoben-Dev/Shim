@@ -1,0 +1,29 @@
+[package]
+name = "shim"
+description = "Shim: CAD for the small things you print"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+default-run = "shim"
+
+[lib]
+# The `_lib` suffix avoids a name clash with the bin target on Windows.
+name = "shim_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+shim-core = { path = "../core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+# Self-update (update.rs).
+ureq = { version = "3", features = ["json"] }
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"

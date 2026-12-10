@@ -1,0 +1,46 @@
+# Maintainer: TheRoben
+# Builds Shim from the git main branch against the system WebKitGTK, which is
+# what the viewport performance test needs to measure on Arch.
+#   cd packaging/arch && makepkg -si
+pkgname=shim-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="CAD for the small things you print"
+arch=('x86_64' 'aarch64')
+url="https://github.com/TheRoben-Dev/Shim"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'hicolor-icon-theme')
+makedepends=('git' 'rust' 'cargo' 'nodejs' 'pnpm')
+optdepends=('mesa-utils: GPU name in the performance report (glxinfo)'
+            'wl-clipboard: copy the performance summary to the clipboard')
+provides=('shim')
+conflicts=('shim')
+source=("shim::git+https://github.com/TheRoben-Dev/Shim.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd shim
+  printf "%s.r%s.%s" "$(node -p 'require("./package.json").version')" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd shim
+  pnpm install --frozen-lockfile
+  pnpm tauri build --no-bundle
+}
+
+check() {
+  cd shim
+  cargo test --workspace --release
+}
+
+package() {
+  cd shim
+  install -Dm755 target/release/shim "$pkgdir/usr/bin/shim"
+  install -Dm755 scripts/perf-test.sh "$pkgdir/usr/share/shim/perf-test.sh"
+  install -Dm644 packaging/linux/dev.shim.Shim.desktop "$pkgdir/usr/share/applications/dev.shim.Shim.desktop"
+  install -Dm644 app/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/dev.shim.Shim.png"
+  install -Dm644 app/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/dev.shim.Shim.png"
+  install -Dm644 app/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/dev.shim.Shim.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

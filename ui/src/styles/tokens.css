@@ -1,0 +1,93 @@
+/*
+ * Design tokens, from Nightgrid's ui/src/styles/tokens.css. Colour values
+ * here are the SHIM theme for the first paint; lib/theme/themes.ts is the
+ * source of truth and overrides them at runtime.
+ */
+:root {
+  --bg-0: #0A0A0B;
+  --bg-1: #111113;
+  --bg-2: #1A1A1D;
+  --line: #2C2C31;
+  --text-0: #ECECEE;
+  --text-1: #9C9CA4;
+  --text-2: var(--text-1);
+  --accent: #D91E2A;
+  --on-accent: #FFFFFF;
+  --cyan: #A9B4C2;
+  --magenta: #FF4D57;
+  --danger: #FF3347;
+  --ok: #7FD99A;
+  --warn: #F2A541;
+  --mint: #D9D9DE;
+  --part: #B9BBC2;
+  --grid: #232327;
+  --glow: 0 0 12px color-mix(in srgb, var(--magenta) 30%, transparent);
+  --glow-active: 0 0 14px color-mix(in srgb, var(--magenta) 45%, transparent);
+  --glow-accent: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent);
+
+  /* Typography */
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-display: "Rajdhani", "Segoe UI", system-ui, sans-serif;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 16px;
+  --fs-xl: 22px;
+  --tracking-label: 0.14em;
+
+  /* Geometry */
+  --chamfer: 10px;
+  --chamfer-sm: 6px;
+  --hit: 28px; /* minimum click target */
+  --side-w: 264px;
+  --inspector-w: 300px;
+  --topbar-h: 44px;
+  --strip-h: 26px;
+  --gap: 8px;
+
+  /* Spacing scale */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 10px;
+  --sp-6: 12px;
+  --sp-7: 16px;
+  --sp-8: 24px;
+
+  /* Control sizes */
+  --ctl-h: var(--hit);
+  --ctl-h-sm: 22px;
+  --chip-h: 20px;
+  --chip-px: 8px;
+  --tag-h: 16px;
+  --tag-px: 5px;
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur: 160ms;
+  --dur-slow: 200ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* UI scale (90–150 %), set from settings. */
+  --ui-scale: 1;
+
+  color-scheme: dark;
+}
+
+:root[data-effects="off"] {
+  --glow: none;
+  --glow-active: none;
+  --glow-accent: none;
+  --dur-fast: 0ms;
+  --dur: 0ms;
+  --dur-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+    --dur-slow: 0ms;
+  }
+}
