@@ -1,7 +1,7 @@
 <script lang="ts">
   import Panel from "./Panel.svelte";
   import LinuxRendering from "./LinuxRendering.svelte";
-  import { settings, UI_SCALE_STEPS, PIXEL_RATIO_STEPS } from "../stores/settings.svelte";
+  import { settings, UI_SCALE_STEPS, PIXEL_RATIO_STEPS, SNAP_STEPS } from "../stores/settings.svelte";
   import { ui } from "../stores/ui.svelte";
   import { updates } from "../stores/updates.svelte";
   import { THEMES, THEME_IDS } from "../theme/themes";
@@ -49,6 +49,15 @@
             {/each}
           </div>
         </div>
+        <div class="row">
+          <span class="label">Drag snap</span>
+          <div class="tabstrip sm" role="radiogroup" aria-label="Drag snap step">
+            {#each SNAP_STEPS as v (v)}
+              <button type="button" role="radio" aria-checked={s.snapStep === v} onclick={() => void settings.update({ snapStep: v })}>{v === 0 ? "OFF" : `${v} MM`}</button>
+            {/each}
+          </div>
+        </div>
+        <p class="muted small">Drag a selected part to slide it across the plate. Hold Shift for no snapping.</p>
       </div>
     </Panel>
 

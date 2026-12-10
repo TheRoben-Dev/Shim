@@ -18,7 +18,8 @@ let open = false;
 let revision = 0;
 let settings: AppSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("shim-settings") ?? "{}") };
 
-const clone = <T>(v: T): T => structuredClone(v);
+// JSON, like the real IPC: UI state proxies cannot be structured-cloned.
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const state = (): DocState => ({
   doc: clone(doc),
   canUndo: undo.length > 0,

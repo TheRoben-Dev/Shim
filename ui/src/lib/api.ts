@@ -108,6 +108,7 @@ export interface AppSettings {
   antialias: boolean;
   showFps: boolean;
   autoUpdate: boolean;
+  snapStep: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -119,6 +120,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   antialias: true,
   showFps: false,
   autoUpdate: true,
+  snapStep: 1,
 };
 
 export type UpdateStatus =

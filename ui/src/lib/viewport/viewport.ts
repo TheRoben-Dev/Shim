@@ -21,6 +21,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Plane,
   Raycaster,
   Scene,
   Vector2,
@@ -74,6 +75,10 @@ export function geometryOf(part: Part): BufferGeometry {
   return g;
 }
 
+/** dx/dy: plate millimetres from where the drag started. free: Shift held (no snapping). */
+export type DragEvent = { id: number; dx: number; dy: number; free: boolean; done: boolean };
+export type DragHandler = (e: DragEvent) => void;
+
 export class Viewport {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -96,6 +101,10 @@ export class Viewport {
   #onPick: ((id: number | null) => void) | null = null;
   #onFrame: ((t: number) => void) | null = null;
   #down: Vector2 | null = null;
+  #onDrag: DragHandler | null = null;
+  /** A move drag in progress: the feature, the horizontal plane it slides on and where it was grabbed. */
+  #drag: { id: number; plane: Plane; start: Vector3; pointer: number } | null = null;
+  #host: HTMLElement;
   #raycaster = new Raycaster();
   #partMaterial: MeshStandardMaterial;
   #selectMaterial: MeshStandardMaterial;
@@ -140,8 +149,13 @@ export class Viewport {
     this.#resize.observe(canvas.parentElement ?? canvas);
     this.#fit();
 
+    // Capture on the parent so a grab on the selected part reaches us before OrbitControls.
+    this.#host = canvas.parentElement ?? canvas;
+    this.#host.addEventListener("pointerdown", this.#grab, { capture: true });
     canvas.addEventListener("pointerdown", this.#pointerDown);
+    canvas.addEventListener("pointermove", this.#dragMove);
     canvas.addEventListener("pointerup", this.#pointerUp);
+    canvas.addEventListener("pointercancel", this.#dragEnd);
   }
 
   setPixelRatio(ratio: number) {
@@ -239,29 +253,79 @@ export class Viewport {
     this.#onPick = cb;
   }
 
+  /** Dragging the selected feature slides it across the plate (XY) at the height it was grabbed. */
+  onDrag(cb: DragHandler | null) {
+    this.#onDrag = cb;
+  }
+
+  #grab = (e: PointerEvent) => {
+    if (e.button !== 0 || e.target !== this.canvas || !this.#onDrag || this.#selected === null) return;
+    const hit = this.#hit(e.clientX, e.clientY);
+    if (!hit || hit.id !== this.#selected) return;
+    e.stopPropagation();
+    this.#down = null;
+    this.#drag = {
+      id: hit.id,
+      plane: new Plane(new Vector3(0, 0, 1), -hit.point.z),
+      start: hit.point.clone(),
+      pointer: e.pointerId,
+    };
+    this.canvas.setPointerCapture(e.pointerId);
+    this.canvas.style.cursor = "grabbing";
+  };
+
+  #dragMove = (e: PointerEvent) => {
+    const d = this.#drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    this.#raycaster.setFromCamera(this.#ndc(e.clientX, e.clientY), this.camera);
+    const p = this.#raycaster.ray.intersectPlane(d.plane, new Vector3());
+    if (!p) return;
+    this.#onDrag?.({ id: d.id, dx: p.x - d.start.x, dy: p.y - d.start.y, free: e.shiftKey, done: false });
+  };
+
+  #dragEnd = (e: PointerEvent) => {
+    const d = this.#drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    this.#drag = null;
+    this.canvas.style.cursor = "";
+    if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    this.#onDrag?.({ id: d.id, dx: 0, dy: 0, free: e.shiftKey, done: true });
+  };
+
   #pointerDown = (e: PointerEvent) => {
     if (e.button === 0) this.#down = new Vector2(e.clientX, e.clientY);
   };
 
   /** A click (not a drag) picks the feature under the pointer. */
   #pointerUp = (e: PointerEvent) => {
+    if (this.#drag) return this.#dragEnd(e);
     const down = this.#down;
     this.#down = null;
     if (!down || !this.#onPick || down.distanceTo(new Vector2(e.clientX, e.clientY)) > 4) return;
     this.#onPick(this.pick(e.clientX, e.clientY));
   };
 
-  pick(clientX: number, clientY: number, objects: Object3D[] = [this.parts]): number | null {
+  #ndc(clientX: number, clientY: number) {
     const r = this.canvas.getBoundingClientRect();
-    const ndc = new Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    this.#raycaster.setFromCamera(ndc, this.camera);
+    return new Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  #hit(clientX: number, clientY: number, objects: Object3D[] = [this.parts]): { id: number; point: Vector3 } | null {
+    this.#raycaster.setFromCamera(this.#ndc(clientX, clientY), this.camera);
     const hits = this.#raycaster.intersectObjects(objects, true).filter((h) => h.object instanceof Mesh);
     // A body triangle names its feature; a visible ghost is picked only if nothing solid is in front.
     const hit = hits.find((h) => !h.object.userData.ghost) ?? hits.find((h) => h.object.visible);
     if (!hit) return null;
     const features = hit.object.userData.features as Uint32Array | undefined;
-    if (features && hit.faceIndex != null) return features[hit.faceIndex] ?? null;
-    return (hit.object.userData.featureId as number | undefined) ?? 0;
+    const id =
+      features && hit.faceIndex != null
+        ? (features[hit.faceIndex] ?? null)
+        : ((hit.object.userData.featureId as number | undefined) ?? 0);
+    return id === null ? null : { id, point: hit.point };
+  }
+
+  pick(clientX: number, clientY: number, objects: Object3D[] = [this.parts]): number | null {
+    return this.#hit(clientX, clientY, objects)?.id ?? null;
   }
 
   /** Points the camera at everything on the plate (or the plate when empty). */
@@ -342,8 +406,11 @@ export class Viewport {
     this.stopLoop();
     cancelAnimationFrame(this.#pending);
     this.#resize.disconnect();
+    this.#host.removeEventListener("pointerdown", this.#grab, { capture: true });
     this.canvas.removeEventListener("pointerdown", this.#pointerDown);
+    this.canvas.removeEventListener("pointermove", this.#dragMove);
     this.canvas.removeEventListener("pointerup", this.#pointerUp);
+    this.canvas.removeEventListener("pointercancel", this.#dragEnd);
     this.controls.dispose();
     for (const m of this.#meshes.values()) this.#dispose(m);
     this.#dispose(this.bed);

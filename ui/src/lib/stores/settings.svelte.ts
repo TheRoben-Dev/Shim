@@ -4,6 +4,7 @@ import { applyTheme, isThemeId, THEMES, type ThemeId } from "../theme/themes";
 
 export const UI_SCALE_STEPS = [90, 100, 110, 120, 130, 140, 150] as const;
 export const PIXEL_RATIO_STEPS = [0, 1, 1.5, 2] as const;
+export const SNAP_STEPS = [0, 0.5, 1, 5, 10] as const;
 
 class SettingsStore {
   value = $state<AppSettings>({ ...DEFAULT_SETTINGS });

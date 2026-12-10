@@ -15,6 +15,7 @@
     if (!canvas || !settings.loaded) return;
     const v = new Viewport(canvas, { antialias: aa, pixelRatio: settings.value.pixelRatio });
     v.onPick((id) => (docStore.selected = id));
+    v.onDrag((d) => docStore.dragMove(d.id, d.dx, d.dy, d.free ? 0 : settings.value.snapStep, d.done));
     vp = v;
     ui.viewport = v;
     return () => {

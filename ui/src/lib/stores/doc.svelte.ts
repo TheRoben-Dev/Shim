@@ -133,6 +133,63 @@ class DocStore {
     }
   }
 
+  #drag: {
+    id: number;
+    origin: [number, number, number];
+    last: string;
+    busy: boolean;
+    next: [number, number] | null;
+    done: boolean;
+  } | null = null;
+
+  /**
+   * One step of a viewport drag: moves the feature by (dx, dy) mm from where the drag began,
+   * snapped to `step` (0 = free). The whole drag is one undo step.
+   */
+  dragMove(id: number, dx: number, dy: number, step: number, done: boolean) {
+    if (done) {
+      if (this.#drag) this.#drag.done = true;
+      void this.#pumpDrag();
+      return;
+    }
+    const f = this.doc?.features.find((x) => x.id === id);
+    if (!f) return;
+    if (this.#drag?.id !== id || this.#drag.done)
+      this.#drag = { id, origin: [...f.transform.position], last: "", busy: false, next: null, done: false };
+    const snap = (v: number) => (step > 0 ? Math.round(v / step) * step : Math.round(v * 100) / 100);
+    this.#drag.next = [snap(dx), snap(dy)];
+    void this.#pumpDrag();
+  }
+
+  /** Sends at most one move at a time; the newest position wins. Seals the undo step once the drag ends. */
+  async #pumpDrag() {
+    const d = this.#drag;
+    if (!d || d.busy) return;
+    if (!d.next) {
+      if (d.done) {
+        this.#drag = null;
+        if (d.last !== "") this.seal();
+      }
+      return;
+    }
+    const [dx, dy] = d.next;
+    d.next = null;
+    const key = `${dx},${dy}`;
+    const f = this.doc?.features.find((x) => x.id === d.id);
+    if (f && key !== (d.last || "0,0")) {
+      const round = (v: number) => Math.round(v * 1000) / 1000;
+      const position: [number, number, number] = [round(d.origin[0] + dx), round(d.origin[1] + dy), d.origin[2]];
+      d.busy = true;
+      try {
+        await this.apply(`Move ${f.name}`, [{ type: "setTransform", id: d.id, transform: { ...f.transform, position } }], `move:${d.id}`);
+        d.last = key;
+      } finally {
+        d.busy = false;
+      }
+    }
+    void this.#pumpDrag();
+  }
+
   mirror(id: number, axis: 0 | 1 | 2) {
     const f = this.doc?.features.find((x) => x.id === id);
     if (!f) return;

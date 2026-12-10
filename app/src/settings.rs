@@ -23,6 +23,8 @@ pub struct AppSettings {
     pub show_fps: bool,
     /// Download and install new test builds in the background.
     pub auto_update: bool,
+    /// Grid step for dragging parts, mm; 0 turns snapping off.
+    pub snap_step: f64,
 }
 
 impl Default for AppSettings {
@@ -36,6 +38,7 @@ impl Default for AppSettings {
             antialias: true,
             show_fps: false,
             auto_update: true,
+            snap_step: 1.0,
         }
     }
 }
@@ -64,6 +67,10 @@ impl AppSettings {
             self.pixel_ratio = 0.0;
         }
         self.pixel_ratio = self.pixel_ratio.min(4.0);
+        if !self.snap_step.is_finite() || self.snap_step < 0.0 {
+            self.snap_step = 1.0;
+        }
+        self.snap_step = self.snap_step.min(50.0);
         self
     }
 }
