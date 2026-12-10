@@ -116,7 +116,7 @@
     {:else if ui.view === "model"}
       <div class="model">
         <div class="left"><FeatureList /><PrintChecks /></div>
-        <ModelView />
+        <div class="view"><ModelView /></div>
         <div class="right"><Inspector /></div>
       </div>
     {:else if ui.view === "perf"}
@@ -129,27 +129,81 @@
 </div>
 
 <style>
+  /* Flex, not grid rows: the update banner is often absent, and a fixed row
+     template would then hand the stretch row to the status bar. */
   .shell {
-    display: grid;
-    grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--strip-h);
+    display: flex;
+    flex-direction: column;
     height: 100%;
   }
   main {
+    flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
   }
   .model {
     display: grid;
     grid-template-columns: var(--side-w) minmax(0, 1fr) var(--inspector-w);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "left view right";
     gap: var(--sp-4);
     padding: var(--sp-4);
     height: 100%;
+  }
+  .left {
+    grid-area: left;
+  }
+  .right {
+    grid-area: right;
+  }
+  .view {
+    grid-area: view;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+  .view > :global(*) {
+    flex: 1 1 auto;
   }
   .left,
   .right {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
+  }
+  /* Narrower windows (tiled, portrait): viewport across the top, panels below. */
+  @media (max-width: 1180px) {
+    .model {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(240px, 1.4fr) minmax(220px, 1fr);
+      grid-template-areas:
+        "view view"
+        "left right";
+    }
+  }
+  @media (max-width: 1180px) {
+    .left,
+    .right {
+      overflow-y: auto;
+    }
+    /* Panels keep their natural height here and the column scrolls instead. */
+    .left > :global(.panel) {
+      flex: 0 0 auto !important;
+    }
+  }
+  /* Phone-narrow: one column that scrolls. */
+  @media (max-width: 700px) {
+    main {
+      overflow-y: auto;
+    }
+    .model {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(260px, 55vh) auto auto;
+      grid-template-areas: "view" "left" "right";
+      height: auto;
+      min-height: 100%;
+    }
   }
   .pad {
     padding: var(--sp-7);

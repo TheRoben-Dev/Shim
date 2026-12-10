@@ -87,10 +87,12 @@
   }
   .top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--sp-6);
-    height: var(--topbar-h);
-    padding: 0 var(--sp-6);
+    gap: var(--sp-3) var(--sp-6);
+    min-height: var(--topbar-h);
+    padding: 4px var(--sp-6);
+    flex: 0 0 auto;
     border-bottom: 1px solid var(--line);
     background: var(--bg-1);
   }
