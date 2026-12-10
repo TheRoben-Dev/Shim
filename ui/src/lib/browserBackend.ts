@@ -224,6 +224,8 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       return r([]);
     case "doc_path":
       return r(null);
+    case "opened_at_start":
+      return r(false);
     case "doc_import":
     case "doc_save":
     case "doc_open":

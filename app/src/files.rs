@@ -103,6 +103,60 @@ pub async fn doc_import(state: State<'_, AppState>, path: String) -> Result<DocS
     Ok(s.state())
 }
 
+/// App state at launch, with the file from the command line loaded if there is one.
+pub fn start_state(open: Option<&str>, perf: Option<crate::perf::PerfConfig>) -> AppState {
+    let mut session = Session::default();
+    let mut path = None;
+    let mut opened = false;
+    if let Some(p) = open.map(PathBuf::from) {
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let loaded = std::fs::read(&p).map_err(err).and_then(|bytes| match ext.as_str() {
+            "3mf" => match io::open_3mf(&bytes) {
+                Ok(doc) => Ok((doc, true)),
+                // A plain 3MF: bring its mesh in.
+                Err(_) => io::read_3mf_mesh(&bytes).and_then(|m| mesh_doc(m, &p)).map(|d| (d, false)).map_err(err),
+            },
+            "stl" => io::read_stl(&bytes).and_then(|m| mesh_doc(m, &p)).map(|d| (d, false)).map_err(err),
+            _ => Err("Shim opens .3mf and .stl files".into()),
+        });
+        match loaded {
+            Ok((mut doc, is_shim)) => {
+                doc.name = stem(&p);
+                session = Session::new(doc);
+                if is_shim {
+                    path = Some(p);
+                }
+                opened = true;
+            }
+            Err(e) => eprintln!("shim: couldn't open {}: {e}", p.display()),
+        }
+    }
+    AppState {
+        session: std::sync::Mutex::new(session),
+        path: std::sync::Mutex::new(path),
+        opened_at_start: opened,
+        perf,
+    }
+}
+
+fn mesh_doc(m: io::Imported, p: &Path) -> shim_core::Result<shim_core::Document> {
+    let file = p.file_name().and_then(|s| s.to_str()).unwrap_or("mesh");
+    let mut doc = shim_core::Document::default();
+    doc.apply(shim_core::Edit::Add {
+        kind: m.into_feature(file)?,
+        name: Some(stem(p)),
+        op: shim_core::Op::Join,
+        transform: shim_core::Transform { position: [90.0, 90.0, 0.0], ..Default::default() },
+        index: None,
+    })?;
+    Ok(doc)
+}
+
+#[tauri::command]
+pub fn opened_at_start(state: State<'_, AppState>) -> bool {
+    state.opened_at_start
+}
+
 /// The file the document was last opened from or saved to.
 #[tauri::command]
 pub fn doc_path(state: State<'_, AppState>) -> Option<String> {

@@ -44,7 +44,8 @@
           autorun = run;
           ui.view = "perf";
         } else {
-          await docStore.newDoc(settings.value.defaultMode);
+          if (await api.openedAtStart()) await docStore.load();
+          else await docStore.newDoc(settings.value.defaultMode);
           void files.init();
           stopUpdates = updates.start();
         }

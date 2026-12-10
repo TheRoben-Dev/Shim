@@ -208,6 +208,7 @@ export const api = {
   docOpen: (path: string) => call<Opened>("doc_open", { path }),
   docImport: (path: string) => call<DocState>("doc_import", { path }),
   docPath: () => call<string | null>("doc_path"),
+  openedAtStart: () => call<boolean>("opened_at_start"),
   docExport: (path: string, format: "stl" | "3mf") => call<void>("doc_export", { path, format }),
   slicers: () => call<Slicer[]>("slicers"),
   sendToSlicer: (slicer: Slicer) => call<string>("send_to_slicer", { slicer }),
