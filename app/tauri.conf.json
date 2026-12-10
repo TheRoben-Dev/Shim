@@ -43,7 +43,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm", "appimage", "dmg", "app"],
-    "category": "Graphics",
+    "category": "GraphicsAndDesign",
     "shortDescription": "CAD for the small things you print",
     "longDescription": "Offline desktop modeller for boxes, brackets, spacers and clips, with millimetre precision and print checks built in.",
     "copyright": "© 2026 TheRoben",
