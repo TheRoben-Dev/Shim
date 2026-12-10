@@ -24,7 +24,7 @@ export function toMarkdown(r: PerfReport): string {
     [
       "Render mode",
       a.render.supported
-        ? `${a.render.applied}${a.render.chosen === "auto" ? " (auto)" : ""}${a.render.envOverride ? `, set by ${a.render.envOverride}` : ""}${a.render.slow ? ", CPU copy path" : ""}`
+        ? `${a.render.applied}${a.render.envOverride ? ` (set by ${a.render.envOverride})` : a.render.chosen === "auto" ? " (auto)" : ""}${a.render.slow ? ", CPU copy path" : ""}`
         : "n/a (not Linux)",
     ],
     ["Viewport", `${r.canvas.width}×${r.canvas.height} px (${r.canvas.cssWidth}×${r.canvas.cssHeight} CSS, DPR ${r.canvas.devicePixelRatio}), antialias ${r.canvas.antialias ? "on" : "off"}`],

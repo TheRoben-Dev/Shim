@@ -4,7 +4,11 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 
 **Status: week 1 of the MVP.** The app shell, the 3D viewport, the document model with undo, and the viewport performance test are in. Modelling is limited to boxes, cylinders and spheres you can size, place and rotate; booleans (Manifold) start in week 2.
 
-## Week 1: run the viewport performance test
+## Week 1: viewport performance test
+
+**Result so far: PASS.** On CachyOS with Hyprland/Wayland, WebKitGTK 2.54 and an RTX 4070 SUPER, all three render modes held the display's 60 fps with 200k triangles, and with 1M. The viewport stays on three.js/WebGL. Details in [docs/perf-results.md](docs/perf-results.md).
+
+### Run it
 
 The risk for this stack is WebGL speed in WebKitGTK on Linux. The test answers it on your machine: it orbits a 200,000-triangle part, times every frame, and gives PASS, WARN or FAIL against your display's refresh rate.
 

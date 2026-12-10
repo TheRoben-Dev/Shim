@@ -31,6 +31,8 @@ describe("perf report", () => {
     expect(md.split("\n")[0]).toBe("## Shim viewport performance: WARN");
     expect(md).toContain("| WebKitGTK | webkit2gtk-4.1 2.46.4-1 |");
     expect(md).toContain("| Render mode | gpu (auto) |");
+    const forced = toMarkdown({ ...report, app: { ...report.app, render: { ...report.app.render, applied: "compat", envOverride: "SHIM_RENDER or --render", slow: true } } });
+    expect(forced).toContain("| Render mode | compat (set by SHIM_RENDER or --render), CPU copy path |");
     expect(md).toContain("| GPU | AMD 0x747e (amdgpu), primary |");
     expect(md).toContain("| Test part, lit | 200,000 | 41.2 |");
     expect(md).toContain("- Note: hello");
