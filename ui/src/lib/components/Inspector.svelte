@@ -2,7 +2,7 @@
   import Panel from "./Panel.svelte";
   import MmField from "./MmField.svelte";
   import { docStore } from "../stores/doc.svelte";
-  import type { Feature, FeatureKind, Op, Vec3 } from "../api";
+  import type { Feature, FeatureKind, Op, Pattern, Vec3 } from "../api";
 
   const f = $derived(docStore.selectedFeature);
   const advanced = $derived(docStore.mode === "advanced");
@@ -19,9 +19,23 @@
     void docStore.apply(`${label} ${f.name}`, [{ type: "setTransform", id: f.id, transform: t }], `${f.id}:${which}${axis}`);
   }
 
+  function setPattern(f: Feature, pattern: Pattern | null, key?: string) {
+    void docStore.apply(pattern ? `Pattern ${f.name}` : `Remove pattern from ${f.name}`, [{ type: "setPattern", id: f.id, pattern }], key ? `${f.id}:pat:${key}` : undefined);
+  }
+
+  function defaultPattern(f: Feature, type: "linear" | "circular"): Pattern {
+    return type === "linear"
+      ? { type: "linear", count: 3, spacing: [25, 0, 0] }
+      : { type: "circular", count: 6, center: [f.transform.position[0] + 20, f.transform.position[1]], angle: 360 };
+  }
+
+  const SIMPLE_OPS: { id: Op; label: string }[] = [
+    { id: "join", label: "SOLID" },
+    { id: "cut", label: "HOLE" },
+  ];
   const OPS: { id: Op; label: string }[] = [
     { id: "join", label: "JOIN" },
-    { id: "cut", label: "CUT" },
+    { id: "cut", label: "HOLE" },
     { id: "intersect", label: "INTERSECT" },
     { id: "new", label: "NEW BODY" },
   ];
@@ -62,6 +76,37 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "cone"}
+        {@const k = f.kind}
+        <MmField label="Bottom ⌀" value={k.radiusBottom * 2} min={0.02} onInput={(v) => setKind(f, "Bottom diameter", { ...k, radiusBottom: v / 2 }, "rb")} onEnd={end} />
+        <MmField label="Top ⌀" value={k.radiusTop * 2} min={0} onInput={(v) => setKind(f, "Top diameter", { ...k, radiusTop: v / 2 }, "rt")} onEnd={end} />
+        <MmField label="Height" value={k.height} min={0.01} onInput={(v) => setKind(f, "Height", { ...k, height: v }, "h")} onEnd={end} />
+        {#if advanced}
+          <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
+        {/if}
+      {:else if f.kind.type === "wedge"}
+        {@const k = f.kind}
+        {#each ["Length", "Depth", "Height"] as name, i (name)}
+          <MmField
+            label={name}
+            value={k.size[i]}
+            min={0.01}
+            onInput={(v) => {
+              const size = [...k.size] as Vec3;
+              size[i] = v;
+              setKind(f, name, { ...k, size }, `size${i}`);
+            }}
+            onEnd={end}
+          />
+        {/each}
+      {:else if f.kind.type === "tube"}
+        {@const k = f.kind}
+        <MmField label="Outer ⌀" value={k.outerRadius * 2} min={0.04} onInput={(v) => setKind(f, "Outer diameter", { ...k, outerRadius: v / 2 }, "ro")} onEnd={end} />
+        <MmField label="Inner ⌀" value={k.innerRadius * 2} min={0.02} onInput={(v) => setKind(f, "Inner diameter", { ...k, innerRadius: v / 2 }, "ri")} onEnd={end} />
+        <MmField label="Height" value={k.height} min={0.01} onInput={(v) => setKind(f, "Height", { ...k, height: v }, "h")} onEnd={end} />
+        {#if advanced}
+          <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
+        {/if}
       {/if}
     </div>
 
@@ -79,21 +124,63 @@
           <MmField label={name} unit="°" step={5} min={-360} max={360} value={f.transform.rotation[i]} onInput={(v) => setVec(f, "rotation", i, v)} onEnd={end} />
         {/each}
       </div>
-      <div class="group">
-        <h3 class="label">Combine</h3>
-        <div class="tabstrip choice sm" role="radiogroup" aria-label="Combine">
-          {#each OPS as o (o.id)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={f.op === o.id}
-              onclick={() => void docStore.apply(`${o.label.toLowerCase()} ${f.name}`, [{ type: "setOp", id: f.id, op: o.id }])}>{o.label}</button
-            >
-          {/each}
-        </div>
-        <p class="muted small">Booleans are applied once Manifold lands (week 2); until then every feature shows as its own body.</p>
-      </div>
     {/if}
+
+    <div class="group">
+      <h3 class="label">Arrange</h3>
+      <div class="buttons">
+        <button type="button" class="btn ghost tiny" title="Lower it until it touches the plate" onclick={() => void docStore.arrange(f.id, "drop")}>ON PLATE</button>
+        <button type="button" class="btn ghost tiny" title="Center on the plate in X and Y" onclick={() => void docStore.arrange(f.id, "center")}>CENTER</button>
+      </div>
+      <div class="buttons">
+        {#each ["X", "Y", "Z"] as a, i (a)}
+          <button type="button" class="btn ghost tiny" class:on={f.transform.mirror?.[i]} aria-pressed={!!f.transform.mirror?.[i]} onclick={() => void docStore.mirror(f.id, i as 0 | 1 | 2)}>MIRROR {a}</button>
+        {/each}
+      </div>
+    </div>
+
+    <div class="group">
+      <h3 class="label">Pattern</h3>
+      <div class="tabstrip choice sm" role="radiogroup" aria-label="Pattern">
+        <button type="button" role="radio" aria-checked={!f.pattern} onclick={() => f.pattern && setPattern(f, null)}>NONE</button>
+        <button type="button" role="radio" aria-checked={f.pattern?.type === "linear"} onclick={() => f.pattern?.type !== "linear" && setPattern(f, defaultPattern(f, "linear"))}>LINEAR</button>
+        <button type="button" role="radio" aria-checked={f.pattern?.type === "circular"} onclick={() => f.pattern?.type !== "circular" && setPattern(f, defaultPattern(f, "circular"))}>CIRCULAR</button>
+      </div>
+      {#if f.pattern?.type === "linear"}
+        {@const p = f.pattern}
+        <MmField label="Copies" unit="" digits={0} value={p.count} min={1} max={200} onInput={(v) => setPattern(f, { ...p, count: Math.round(v) }, "n")} onEnd={end} />
+        {#each ["Step X", "Step Y", "Step Z"] as name, i (name)}
+          <MmField
+            label={name}
+            value={p.spacing[i]}
+            onInput={(v) => {
+              const spacing = [...p.spacing] as Vec3;
+              spacing[i] = v;
+              setPattern(f, { ...p, spacing }, `s${i}`);
+            }}
+            onEnd={end}
+          />
+        {/each}
+      {:else if f.pattern?.type === "circular"}
+        {@const p = f.pattern}
+        <MmField label="Copies" unit="" digits={0} value={p.count} min={1} max={200} onInput={(v) => setPattern(f, { ...p, count: Math.round(v) }, "n")} onEnd={end} />
+        <MmField label="Center X" value={p.center[0]} onInput={(v) => setPattern(f, { ...p, center: [v, p.center[1]] }, "cx")} onEnd={end} />
+        <MmField label="Center Y" value={p.center[1]} onInput={(v) => setPattern(f, { ...p, center: [p.center[0], v] }, "cy")} onEnd={end} />
+        <MmField label="Angle" unit="°" step={15} min={-360} max={360} value={p.angle} onInput={(v) => setPattern(f, { ...p, angle: v }, "a")} onEnd={end} />
+      {/if}
+    </div>
+
+    <div class="group">
+      <h3 class="label">Combine</h3>
+      <div class="tabstrip choice sm" role="radiogroup" aria-label="Combine">
+        {#each advanced ? OPS : SIMPLE_OPS as o (o.id)}
+          <button type="button" role="radio" aria-checked={f.op === o.id} onclick={() => void docStore.apply(`Make ${f.name} ${o.label.toLowerCase()}`, [{ type: "setOp", id: f.id, op: o.id }])}>{o.label}</button>
+        {/each}
+      </div>
+      {#if f.op === "cut"}<p class="muted small">Cuts through everything before it in the list.</p>{/if}
+      {#if f.op === "intersect"}<p class="muted small">Keeps only where it overlaps the body before it.</p>{/if}
+      {#if f.op === "new"}<p class="muted small">A separate body; features after it join it.</p>{/if}
+    </div>
   {/if}
 </Panel>
 
@@ -103,6 +190,15 @@
     flex-direction: column;
     gap: var(--sp-3);
     margin-bottom: var(--sp-7);
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+  }
+  .buttons .on {
+    color: var(--magenta);
+    box-shadow: inset 0 0 0 1px var(--magenta);
   }
   h3 {
     margin: 0 0 var(--sp-1);

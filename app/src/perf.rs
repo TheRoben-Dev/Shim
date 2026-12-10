@@ -27,7 +27,7 @@ impl Default for PerfConfig {
 #[tauri::command]
 pub fn perf_mesh(triangles: usize) -> Response {
     let m = shim_core::mesh::perf_mesh(triangles.clamp(1_000, 5_000_000));
-    Response::new(shim_core::mesh::encode(&[(0, &m)]))
+    Response::new(shim_core::mesh::encode(&[shim_core::mesh::Part { id: 0, flags: 0, mesh: &m, features: &[] }]))
 }
 
 /// The test to run on start (`--perf-test`), if any.

@@ -195,11 +195,32 @@ pub fn doc_new(state: State<'_, AppState>, mode: Option<shim_core::Mode>) -> Doc
     s.state()
 }
 
-/// The evaluated part, in the `SHM1` layout (see `shim_core::mesh::encode`).
+/// The evaluated part, in the `SHM2` layout (see `shim_core::mesh::encode`):
+/// bodies first (flags 0, id = body index), then cut/intersect tools
+/// (flags 1, id = feature).
 #[tauri::command]
-pub fn doc_mesh(state: State<'_, AppState>) -> Response {
+pub async fn doc_mesh(state: State<'_, AppState>) -> Result<Response, String> {
     let doc = session(&state).doc.clone();
-    let parts = shim_core::eval::evaluate(&doc);
-    let refs: Vec<_> = parts.iter().map(|(id, m)| (*id, m)).collect();
-    Response::new(shim_core::mesh::encode(&refs))
+    // Booleans can take a moment on big parts: keep them off the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        use shim_core::mesh::{encode, Part};
+        let ev = shim_core::eval::evaluate(&doc);
+        let mut parts: Vec<Part> = ev
+            .bodies
+            .iter()
+            .enumerate()
+            .map(|(i, b)| Part { id: i as u32, flags: 0, mesh: &b.mesh, features: &b.features })
+            .collect();
+        parts.extend(ev.tools.iter().map(|(id, m)| Part { id: *id, flags: 1, mesh: m, features: &[] }));
+        Response::new(encode(&parts))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Where a feature sits (min, max corners, mm), for place/center on plate.
+#[tauri::command]
+pub fn doc_feature_bounds(state: State<'_, AppState>, id: u32) -> Option<[[f64; 3]; 2]> {
+    let doc = session(&state).doc.clone();
+    shim_core::eval::feature_bounds(&doc, id).map(|(lo, hi)| [lo, hi])
 }

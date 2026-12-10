@@ -5,6 +5,7 @@
  */
 import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode } from "../api";
 import { decodeMesh, type Part } from "../mesh";
+import { BED } from "../viewport/viewport";
 
 class DocStore {
   state = $state<DocState | null>(null);
@@ -106,6 +107,38 @@ class DocStore {
   remove(id: number) {
     const f = this.doc?.features.find((x) => x.id === id);
     return this.apply(`Delete ${f?.name ?? "feature"}`, [{ type: "remove", id }]);
+  }
+
+  /** Moves a feature so its lowest point (or its centre) lands on the plate. */
+  async arrange(id: number, how: "drop" | "center") {
+    const f = this.doc?.features.find((x) => x.id === id);
+    if (!f) return;
+    try {
+      const b = await api.docFeatureBounds(id);
+      if (!b) return;
+      const [lo, hi] = b;
+      const p = [...f.transform.position] as [number, number, number];
+      if (how === "drop") {
+        p[2] -= lo[2];
+      } else {
+        p[0] += BED.x / 2 - (lo[0] + hi[0]) / 2;
+        p[1] += BED.y / 2 - (lo[1] + hi[1]) / 2;
+      }
+      const round = (v: number) => Math.round(v * 1000) / 1000;
+      await this.apply(how === "drop" ? `Place ${f.name} on plate` : `Center ${f.name}`, [
+        { type: "setTransform", id, transform: { ...f.transform, position: p.map(round) as [number, number, number] } },
+      ]);
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+
+  mirror(id: number, axis: 0 | 1 | 2) {
+    const f = this.doc?.features.find((x) => x.id === id);
+    if (!f) return;
+    const m = [...(f.transform.mirror ?? [false, false, false])] as [boolean, boolean, boolean];
+    m[axis] = !m[axis];
+    return this.apply(`Mirror ${f.name} ${"XYZ"[axis]}`, [{ type: "setTransform", id, transform: { ...f.transform, mirror: m } }]);
   }
 
   setMode(mode: Mode) {

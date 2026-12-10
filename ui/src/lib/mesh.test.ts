@@ -3,10 +3,11 @@ import { decodeMesh, encodeMesh, perfMeshJs } from "./mesh";
 
 describe("SHM1 mesh format", () => {
   it("round-trips parts as views into one buffer", () => {
-    const a = { id: 7, triangles: 1, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]) };
+    const a = { id: 7, flags: 1, triangles: 1, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), features: new Uint32Array([4]) };
     const b = perfMeshJs(100);
     const parts = decodeMesh(encodeMesh([a, b]));
-    expect(parts.map((p) => [p.id, p.triangles])).toEqual([[7, 1], [0, b.triangles]]);
+    expect(parts.map((p) => [p.id, p.flags, p.triangles])).toEqual([[7, 1, 1], [0, 0, b.triangles]]);
+    expect(parts[0].features[0]).toBe(4);
     expect(Array.from(parts[0].positions)).toEqual(Array.from(a.positions));
     expect(parts[1].normals[2]).toBeCloseTo(b.normals[2]);
     expect(parts[0].positions.buffer).toBe(parts[1].normals.buffer);

@@ -15,12 +15,20 @@ export type Vec3 = [number, number, number];
 export type FeatureKind =
   | { type: "box"; size: Vec3 }
   | { type: "cylinder"; radius: number; height: number; segments: number }
-  | { type: "sphere"; radius: number; segments: number };
+  | { type: "sphere"; radius: number; segments: number }
+  | { type: "cone"; radiusBottom: number; radiusTop: number; height: number; segments: number }
+  | { type: "wedge"; size: Vec3 }
+  | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number };
 
 export interface Transform {
   position: Vec3;
   rotation: Vec3;
+  mirror?: [boolean, boolean, boolean];
 }
+
+export type Pattern =
+  | { type: "linear"; count: number; spacing: Vec3 }
+  | { type: "circular"; count: number; center: [number, number]; angle: number };
 
 export interface Feature {
   id: number;
@@ -28,6 +36,7 @@ export interface Feature {
   op: Op;
   suppressed: boolean;
   transform: Transform;
+  pattern?: Pattern | null;
   kind: FeatureKind;
 }
 
@@ -47,6 +56,7 @@ export type Edit =
   | { type: "rename"; id: number; name: string }
   | { type: "setOp"; id: number; op: Op }
   | { type: "setSuppressed"; id: number; suppressed: boolean }
+  | { type: "setPattern"; id: number; pattern: Pattern | null }
   | { type: "reorder"; id: number; index: number }
   | { type: "setMode"; mode: Mode }
   | { type: "setName"; name: string };
@@ -149,8 +159,9 @@ export const api = {
   docUndo: () => call<DocState>("doc_undo"),
   docRedo: () => call<DocState>("doc_redo"),
   docNew: (mode?: Mode) => call<DocState>("doc_new", { mode: mode ?? null }),
-  /** `SHM1` bytes; decode with `decodeMesh`. */
+  /** `SHM2` bytes; decode with `decodeMesh`. */
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
+  docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
 
   updateCheck: () => call<UpdateStatus>("update_check"),
   updateInstall: () => call<InstallResult>("update_install"),

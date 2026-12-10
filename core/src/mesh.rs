@@ -2,13 +2,12 @@
 //! and normals, three vertices per triangle (no index buffer, like an STL).
 //! Sent to the UI as raw little-endian bytes, never JSON.
 //!
-//! Week 1 tessellates primitives directly. Manifold takes over solids (and
-//! booleans) in week 2; this module stays as the wire format and for the
-//! performance test mesh.
+//! Solids come from Manifold (see eval.rs); this module is the wire format,
+//! the performance-test mesh and small helpers.
 
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
-use crate::document::{FeatureKind, Transform};
+use crate::document::Transform;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mesh {
@@ -113,71 +112,6 @@ fn rotation(deg: [f64; 3]) -> [[f64; 3]; 3] {
     ]
 }
 
-pub fn box_mesh(s: V3) -> Mesh {
-    let [w, d, h] = s;
-    let p = |x: f64, y: f64, z: f64| [x * w, y * d, z * h];
-    let mut m = Mesh::default();
-    m.quad(p(0., 0., 0.), p(0., 1., 0.), p(1., 1., 0.), p(1., 0., 0.)); // bottom
-    m.quad(p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)); // top
-    m.quad(p(0., 0., 0.), p(1., 0., 0.), p(1., 0., 1.), p(0., 0., 1.)); // front (-Y)
-    m.quad(p(1., 1., 0.), p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)); // back
-    m.quad(p(0., 1., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)); // left (-X)
-    m.quad(p(1., 0., 0.), p(1., 1., 0.), p(1., 1., 1.), p(1., 0., 1.)); // right
-    m
-}
-
-pub fn cylinder_mesh(r: f64, h: f64, segments: u32) -> Mesh {
-    let n = segments.max(3);
-    let mut m = Mesh::default();
-    let at = |i: u32| {
-        let a = TAU * f64::from(i % n) / f64::from(n);
-        (a.cos(), a.sin())
-    };
-    for i in 0..n {
-        let (c0, s0) = at(i);
-        let (c1, s1) = at(i + 1);
-        let (b0, b1, t0, t1) = ([r * c0, r * s0, 0.0], [r * c1, r * s1, 0.0], [r * c0, r * s0, h], [r * c1, r * s1, h]);
-        let (n0, n1) = ([c0, s0, 0.0], [c1, s1, 0.0]);
-        m.tri_smooth([(b0, n0), (b1, n1), (t1, n1)]);
-        m.tri_smooth([(b0, n0), (t1, n1), (t0, n0)]);
-        m.tri([0.0, 0.0, h], t0, t1);
-        m.tri([0.0, 0.0, 0.0], b1, b0);
-    }
-    m
-}
-
-pub fn sphere_mesh(r: f64, segments: u32) -> Mesh {
-    let lon = segments.max(3);
-    let lat = (lon / 2).max(2);
-    let point = |i: u32, j: u32| {
-        let theta = PI * f64::from(j) / f64::from(lat); // 0 at +Z
-        let phi = TAU * f64::from(i % lon) / f64::from(lon);
-        let n = [theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()];
-        ([n[0] * r, n[1] * r, n[2] * r], n)
-    };
-    let mut m = Mesh::default();
-    for j in 0..lat {
-        for i in 0..lon {
-            let (a, b, c, d) = (point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j));
-            if j != 0 {
-                m.tri_smooth([a, b, d]);
-            }
-            if j != lat - 1 {
-                m.tri_smooth([b, c, d]);
-            }
-        }
-    }
-    m
-}
-
-pub fn feature_mesh(kind: &FeatureKind) -> Mesh {
-    match *kind {
-        FeatureKind::Box { size } => box_mesh(size),
-        FeatureKind::Cylinder { radius, height, segments } => cylinder_mesh(radius, height, segments),
-        FeatureKind::Sphere { radius, segments } => sphere_mesh(radius, segments),
-    }
-}
-
 /// The performance-test part: a bumpy torus with exactly `2 * rings * sides`
 /// triangles, flat shaded like an imported STL, sized to sit on a 180 mm bed.
 /// Bumps give every triangle a different normal so nothing is batched away.
@@ -205,73 +139,95 @@ pub fn perf_mesh(target_triangles: usize) -> Mesh {
     m
 }
 
+/// A mesh on its way to the viewport.
+pub struct Part<'a> {
+    pub id: u32,
+    /// 0 = a body of the part, 1 = a cut/intersect tool (ghost).
+    pub flags: u32,
+    pub mesh: &'a Mesh,
+    /// Per triangle: the feature that made it. Empty = all `id`.
+    pub features: &'a [u32],
+}
+
 /// Wire format, little-endian:
-/// `"SHM1"`, u32 part count, then per part u32 id and u32 triangle count,
-/// then every part's positions, then every part's normals (f32 × 9 per
-/// triangle each). The UI makes one buffer view per part without copying.
-pub fn encode(parts: &[(u32, &Mesh)]) -> Vec<u8> {
-    let floats: usize = parts.iter().map(|(_, m)| m.positions.len() * 2).sum();
-    let mut out = Vec::with_capacity(8 + parts.len() * 8 + floats * 4);
-    out.extend_from_slice(b"SHM1");
+/// `"SHM2"`, u32 part count, then per part u32 id, u32 triangle count and
+/// u32 flags; then every part's positions, then every part's normals (f32 ×
+/// 9 per triangle each), then every part's per-triangle feature ids (u32).
+/// The UI makes buffer views per part without copying.
+pub fn encode(parts: &[Part]) -> Vec<u8> {
+    let tris: usize = parts.iter().map(|p| p.mesh.triangles()).sum();
+    let mut out = Vec::with_capacity(8 + parts.len() * 12 + tris * (9 * 4 * 2 + 4));
+    out.extend_from_slice(b"SHM2");
     out.extend_from_slice(&(parts.len() as u32).to_le_bytes());
-    for (id, m) in parts {
-        out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_slice(&(m.triangles() as u32).to_le_bytes());
+    for p in parts {
+        out.extend_from_slice(&p.id.to_le_bytes());
+        out.extend_from_slice(&(p.mesh.triangles() as u32).to_le_bytes());
+        out.extend_from_slice(&p.flags.to_le_bytes());
     }
-    for (_, m) in parts {
-        for f in &m.positions {
+    for p in parts {
+        for f in &p.mesh.positions {
             out.extend_from_slice(&f.to_le_bytes());
         }
     }
-    for (_, m) in parts {
-        for f in &m.normals {
+    for p in parts {
+        for f in &p.mesh.normals {
             out.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    for p in parts {
+        let n = p.mesh.triangles();
+        if p.features.len() == n {
+            for f in p.features {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        } else {
+            for _ in 0..n {
+                out.extend_from_slice(&p.id.to_le_bytes());
+            }
         }
     }
     out
+}
+
+/// Signed volume by the divergence theorem: positive and right for a
+/// closed, outward-facing mesh.
+pub fn volume(m: &Mesh) -> f64 {
+    m.positions
+        .chunks_exact(9)
+        .map(|t| {
+            let v = |k: usize| [t[k] as f64, t[k + 1] as f64, t[k + 2] as f64];
+            let (a, b, c) = (v(0), v(3), v(6));
+            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum::<f64>()
+        / 6.0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Signed volume by the divergence theorem: positive and right for a
-    /// closed, outward-facing mesh.
-    fn volume(m: &Mesh) -> f64 {
-        m.positions
-            .chunks_exact(9)
-            .map(|t| {
-                let v = |k: usize| [t[k] as f64, t[k + 1] as f64, t[k + 2] as f64];
-                let (a, b, c) = (v(0), v(3), v(6));
-                a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                    + a[2] * (b[0] * c[1] - b[1] * c[0])
-            })
-            .sum::<f64>()
-            / 6.0
+    fn cube() -> Mesh {
+        let p = |x: f64, y: f64, z: f64| [x, y, z];
+        let mut m = Mesh::default();
+        m.quad(p(0., 0., 0.), p(0., 1., 0.), p(1., 1., 0.), p(1., 0., 0.));
+        m.quad(p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.));
+        m.quad(p(0., 0., 0.), p(1., 0., 0.), p(1., 0., 1.), p(0., 0., 1.));
+        m.quad(p(1., 1., 0.), p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.));
+        m.quad(p(0., 1., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.));
+        m.quad(p(1., 0., 0.), p(1., 1., 0.), p(1., 1., 1.), p(1., 0., 1.));
+        m
     }
 
     #[test]
-    fn primitives_are_closed_and_face_outwards() {
-        let b = box_mesh([20.0, 10.0, 5.0]);
-        assert_eq!(b.triangles(), 12);
-        assert!((volume(&b) - 1000.0).abs() < 1e-6);
-        let c = cylinder_mesh(5.0, 10.0, 256);
-        let exact = PI * 25.0 * 10.0;
-        assert!((volume(&c) - exact).abs() / exact < 0.01, "{}", volume(&c));
-        let s = sphere_mesh(10.0, 128);
-        let exact = 4.0 / 3.0 * PI * 1000.0;
-        assert!((volume(&s) - exact).abs() / exact < 0.01, "{}", volume(&s));
-    }
-
-    #[test]
-    fn transform_moves_and_rotates() {
-        let mut b = box_mesh([10.0, 10.0, 10.0]);
-        b.transform(&Transform { position: [5.0, 0.0, 0.0], rotation: [0.0, 0.0, 90.0] });
+    fn volume_and_transform() {
+        let mut b = cube();
+        assert!((volume(&b) - 1.0).abs() < 1e-9);
+        b.transform(&Transform { position: [5.0, 0.0, 0.0], rotation: [0.0, 0.0, 90.0], ..Default::default() });
         let (lo, hi) = b.bounds().unwrap();
         let close = |a: [f32; 3], e: [f32; 3]| a.iter().zip(e).all(|(x, y)| (x - y).abs() < 1e-4);
-        assert!(close(lo, [-5.0, 0.0, 0.0]), "{lo:?}");
-        assert!(close(hi, [5.0, 10.0, 10.0]), "{hi:?}");
-        assert!((volume(&b) - 1000.0).abs() < 1e-3, "rotation keeps it outward-facing");
+        assert!(close(lo, [4.0, 0.0, 0.0]) && close(hi, [5.0, 1.0, 1.0]), "{lo:?} {hi:?}");
+        assert!((volume(&b) - 1.0).abs() < 1e-4, "rotation keeps it outward-facing");
     }
 
     #[test]
@@ -286,16 +242,22 @@ mod tests {
 
     #[test]
     fn encoding_has_the_documented_layout() {
-        let a = box_mesh([1.0, 1.0, 1.0]);
-        let b = cylinder_mesh(1.0, 1.0, 8);
-        let bytes = encode(&[(7, &a), (9, &b)]);
-        assert_eq!(&bytes[..4], b"SHM1");
+        let a = cube();
+        let b = perf_mesh(8);
+        let bytes = encode(&[
+            Part { id: 7, flags: 0, mesh: &a, features: &[3; 12] },
+            Part { id: 9, flags: 1, mesh: &b, features: &[] },
+        ]);
+        assert_eq!(&bytes[..4], b"SHM2");
         let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-        assert_eq!((u(4), u(8), u(12), u(16), u(20)), (2, 7, 12, 9, 32));
-        assert_eq!(bytes.len(), 24 + (12 + 32) * 9 * 4 * 2);
-        // The first normal follows all positions.
-        let first_normal = 24 + (12 + 32) * 9 * 4;
+        let nb = b.triangles();
+        assert_eq!((u(4), u(8), u(12), u(16), u(20), u(24), u(28)), (2, 7, 12, 0, 9, nb as u32, 1));
+        let tris = 12 + nb;
+        assert_eq!(bytes.len(), 32 + tris * 9 * 4 * 2 + tris * 4);
+        let first_normal = 32 + tris * 9 * 4;
         let nz = f32::from_le_bytes(bytes[first_normal + 8..first_normal + 12].try_into().unwrap());
-        assert_eq!(nz, -1.0, "box bottom faces down");
+        assert_eq!(nz, -1.0, "cube bottom faces down");
+        let ids = 32 + tris * 9 * 4 * 2;
+        assert_eq!((u(ids), u(ids + 11 * 4), u(ids + 12 * 4)), (3, 3, 9), "missing ids fall back to the part id");
     }
 }

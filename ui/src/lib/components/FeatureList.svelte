@@ -10,6 +10,9 @@
     { label: "Box", kind: { type: "box", size: [20, 20, 20] }, at: [cx - 10, cy - 10, 0] },
     { label: "Cylinder", kind: { type: "cylinder", radius: 10, height: 20, segments: 64 }, at: [cx, cy, 0] },
     { label: "Sphere", kind: { type: "sphere", radius: 10, segments: 48 }, at: [cx, cy, 10] },
+    { label: "Cone", kind: { type: "cone", radiusBottom: 10, radiusTop: 0, height: 20, segments: 64 }, at: [cx, cy, 0] },
+    { label: "Wedge", kind: { type: "wedge", size: [20, 20, 10] }, at: [cx - 10, cy - 10, 0] },
+    { label: "Tube", kind: { type: "tube", outerRadius: 10, innerRadius: 6, height: 20, segments: 64 }, at: [cx, cy, 0] },
   ];
 
   const features = $derived(docStore.doc?.features ?? []);
@@ -25,6 +28,12 @@
         return `⌀ ${+(k.radius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
       case "sphere":
         return `⌀ ${+(k.radius * 2).toFixed(2)}`;
+      case "cone":
+        return `⌀ ${+(k.radiusBottom * 2).toFixed(2)} → ${+(k.radiusTop * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "wedge":
+        return k.size.map((v) => +v.toFixed(2)).join(" × ");
+      case "tube":
+        return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
     }
   }
 
@@ -68,7 +77,7 @@
             {:else}
               <span class="name cell-clip">{f.name}</span>
             {/if}
-            <span class="meta cell-clip">{summary(f)}{#if advanced && f.op !== "join"} · {f.op}{/if}</span>
+            <span class="meta cell-clip">{#if f.op === "cut"}<span class="hole">hole</span> · {:else if f.op !== "join"}{f.op} · {/if}{summary(f)}</span>
           </button>
           <span class="tools">
             {#if advanced}
@@ -153,6 +162,9 @@
   .meta {
     color: var(--text-1);
     font-size: var(--fs-xs);
+  }
+  .hole {
+    color: var(--magenta);
   }
   .tools {
     display: flex;

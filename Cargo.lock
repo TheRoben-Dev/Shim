@@ -1950,6 +1950,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "manifold-csg"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "035b940968aea1d58d6f85551bf19d00489aff0bded0e87205b0e2ee7e12dc65"
+dependencies = [
+ "manifold3d",
+]
+
+[[package]]
+name = "manifold3d"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf291cf8c8d22fcf5efd72a386258ad08486e1756dc8a86670d5c7fe9c3b384b"
+dependencies = [
+ "manifold3d-sys",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "manifold3d-sys"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4fcd2608a0b399afb034bbc54d48fed910c186ac3ac9a711dcf332badf8b61c"
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3026,6 +3051,7 @@ dependencies = [
 name = "shim-core"
 version = "0.1.0"
 dependencies = [
+ "manifold-csg",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

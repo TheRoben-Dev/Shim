@@ -7,7 +7,7 @@ pub mod eval;
 pub mod history;
 pub mod mesh;
 
-pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, Mode, Op, Transform};
+pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, Mode, Op, Pattern, Transform};
 pub use history::{DocState, Session};
 
 #[derive(Debug, thiserror::Error, PartialEq)]

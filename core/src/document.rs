@@ -48,10 +48,49 @@ pub struct Transform {
     pub position: [f64; 3],
     /// Rotation about X, then Y, then Z, degrees.
     pub rotation: [f64; 3],
+    /// Flip across the feature's own YZ, XZ and XY planes, before rotating.
+    #[serde(default)]
+    pub mirror: [bool; 3],
 }
 
-/// What a feature makes. Week 1 has the three primitives the viewport needs;
-/// templates, holes, text and booleans join this enum as they land.
+/// Copies of a feature, all with the same op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Pattern {
+    /// `count` copies, each `spacing` mm on from the one before.
+    Linear { count: u32, spacing: [f64; 3] },
+    /// `count` copies around a vertical axis through `center` (XY), spread
+    /// evenly over `angle` degrees (360 = full circle, no doubled copy).
+    Circular { count: u32, center: [f64; 2], angle: f64 },
+}
+
+impl Pattern {
+    pub const MAX: u32 = 200;
+
+    pub fn validate(&self) -> Result<()> {
+        let count = match self {
+            Self::Linear { count, spacing } => {
+                if !spacing.iter().all(|v| v.is_finite() && v.abs() <= MAX_MM) {
+                    return Err(Error::Invalid("spacing must be a number within range".into()));
+                }
+                *count
+            }
+            Self::Circular { count, center, angle } => {
+                if !center.iter().chain(std::iter::once(angle)).all(|v| v.is_finite()) {
+                    return Err(Error::Invalid("the circle must be numbers".into()));
+                }
+                *count
+            }
+        };
+        if (1..=Self::MAX).contains(&count) {
+            Ok(())
+        } else {
+            Err(Error::Invalid(format!("a pattern has 1 to {} copies", Self::MAX)))
+        }
+    }
+}
+
+/// What a feature makes. Templates, holes and text join this enum as they land.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FeatureKind {
@@ -61,6 +100,13 @@ pub enum FeatureKind {
     Cylinder { radius: f64, height: f64, segments: u32 },
     /// Sphere centred on the origin.
     Sphere { radius: f64, segments: u32 },
+    /// Cone (or frustum) standing on the plate, centred on the origin.
+    /// A top radius of 0 makes a point.
+    Cone { radius_bottom: f64, radius_top: f64, height: f64, segments: u32 },
+    /// Ramp: rises along X from 0 to `size[2]`, `size[1]` deep. One corner at the origin.
+    Wedge { size: [f64; 3] },
+    /// Hollow cylinder (a spacer), centred on the origin.
+    Tube { outer_radius: f64, inner_radius: f64, height: f64, segments: u32 },
 }
 
 impl FeatureKind {
@@ -69,6 +115,9 @@ impl FeatureKind {
             Self::Box { .. } => "Box",
             Self::Cylinder { .. } => "Cylinder",
             Self::Sphere { .. } => "Sphere",
+            Self::Cone { .. } => "Cone",
+            Self::Wedge { .. } => "Wedge",
+            Self::Tube { .. } => "Tube",
         }
     }
 
@@ -104,6 +153,28 @@ impl FeatureKind {
                 len("Radius", *radius)?;
                 segs(*segments)
             }
+            Self::Cone { radius_bottom, radius_top, height, segments } => {
+                len("Bottom radius", *radius_bottom)?;
+                if !radius_top.is_finite() || *radius_top < 0.0 || *radius_top > MAX_MM {
+                    return Err(Error::Invalid("Top radius must be 0 mm or more".into()));
+                }
+                len("Height", *height)?;
+                segs(*segments)
+            }
+            Self::Wedge { size } => {
+                len("Length", size[0])?;
+                len("Depth", size[1])?;
+                len("Height", size[2])
+            }
+            Self::Tube { outer_radius, inner_radius, height, segments } => {
+                len("Outer radius", *outer_radius)?;
+                len("Inner radius", *inner_radius)?;
+                if inner_radius >= outer_radius {
+                    return Err(Error::Invalid("the hole must be smaller than the tube".into()));
+                }
+                len("Height", *height)?;
+                segs(*segments)
+            }
         }
     }
 }
@@ -132,6 +203,8 @@ pub struct Feature {
     pub suppressed: bool,
     #[serde(default)]
     pub transform: Transform,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Pattern>,
     pub kind: FeatureKind,
 }
 
@@ -198,6 +271,10 @@ pub enum Edit {
         id: FeatureId,
         suppressed: bool,
     },
+    SetPattern {
+        id: FeatureId,
+        pattern: Option<Pattern>,
+    },
     /// Move a feature to a new position in the list.
     Reorder {
         id: FeatureId,
@@ -243,7 +320,7 @@ impl Document {
                 let id = self.next_id;
                 let name =
                     name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.unique_name(kind.default_name()));
-                let feature = Feature { id, name, op, suppressed: false, transform, kind };
+                let feature = Feature { id, name, op, suppressed: false, transform, pattern: None, kind };
                 self.next_id += 1;
                 self.features.insert(index, feature.clone());
                 Ok(Applied { forward: Edit::Insert { feature, index }, inverse: Edit::Remove { id } })
@@ -305,6 +382,17 @@ impl Document {
                     inverse: Edit::SetSuppressed { id, suppressed: old },
                 })
             }
+            Edit::SetPattern { id, pattern } => {
+                if let Some(p) = &pattern {
+                    p.validate()?;
+                }
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.pattern, pattern.clone());
+                Ok(Applied {
+                    forward: Edit::SetPattern { id, pattern },
+                    inverse: Edit::SetPattern { id, pattern: old },
+                })
+            }
             Edit::Reorder { id, index } => {
                 let from = self.index_of(id)?;
                 let f = self.features.remove(from);
@@ -351,6 +439,9 @@ impl Document {
         for f in &doc.features {
             f.kind.validate()?;
             f.transform.validate()?;
+            if let Some(p) = &f.pattern {
+                p.validate()?;
+            }
         }
         let max = doc.features.iter().map(|f| f.id).max().unwrap_or(0);
         doc.next_id = doc.next_id.max(max + 1);
@@ -387,8 +478,13 @@ mod tests {
             Edit::SetKind { id: a, kind: FeatureKind::Box { size: [1.0, 2.0, 3.0] } },
             Edit::SetTransform {
                 id: b,
-                transform: Transform { position: [5.0, 0.0, 0.0], rotation: [0.0, 0.0, 45.0] },
+                transform: Transform {
+                    position: [5.0, 0.0, 0.0],
+                    rotation: [0.0, 0.0, 45.0],
+                    mirror: [true, false, false],
+                },
             },
+            Edit::SetPattern { id: a, pattern: Some(Pattern::Linear { count: 3, spacing: [10.0, 0.0, 0.0] }) },
             Edit::Rename { id: a, name: "Base".into() },
             Edit::SetOp { id: b, op: Op::Cut },
             Edit::SetSuppressed { id: b, suppressed: true },
@@ -441,7 +537,7 @@ mod tests {
             kind: FeatureKind::Cylinder { radius: 3.0, height: 10.0, segments: 48 },
             name: Some("Post".into()),
             op: Op::Cut,
-            transform: Transform { position: [10.0, 5.0, 0.0], rotation: [0.0; 3] },
+            transform: Transform { position: [10.0, 5.0, 0.0], ..Default::default() },
             index: Some(0),
         })
         .unwrap();

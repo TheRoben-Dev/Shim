@@ -30,7 +30,7 @@ import {
   type Object3D,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Part } from "../mesh";
+import { TOOL, type Part } from "../mesh";
 
 /** Bambu Lab A1 mini build plate, mm. */
 export const BED = { x: 180, y: 180 };
@@ -84,7 +84,11 @@ export class Viewport {
   readonly bed = new Group();
 
   #palette: Palette;
+  /** Bodies by index. */
   #meshes = new Map<number, Mesh>();
+  /** Cut/intersect shapes by feature id, shown as ghosts while selected. */
+  #tools = new Map<number, Mesh>();
+  #ghostMaterial: MeshStandardMaterial;
   #selected: number | null = null;
   #pending = 0;
   #loop = 0;
@@ -115,7 +119,10 @@ export class Viewport {
     this.controls.update();
 
     this.#partMaterial = new MeshStandardMaterial({ roughness: 0.62, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    // Bodies carry per-vertex colours so a selected feature's faces can be tinted.
     this.#selectMaterial = this.#partMaterial.clone();
+    this.#selectMaterial.vertexColors = true;
+    this.#ghostMaterial = new MeshStandardMaterial({ transparent: true, opacity: 0.28, depthWrite: false, roughness: 0.8 });
     this.#edgeMaterial = new LineBasicMaterial();
 
     this.scene.add(new HemisphereLight(0xffffff, 0x303034, 1.1));
@@ -146,8 +153,9 @@ export class Viewport {
     this.#palette = p;
     this.scene.background = new Color(p.bg);
     this.#partMaterial.color.set(p.part);
-    this.#selectMaterial.color.set(p.part).lerp(new Color(p.select), 0.55);
-    this.#selectMaterial.emissive.set(p.select).multiplyScalar(0.18);
+    this.#selectMaterial.color.set("#ffffff");
+    this.#ghostMaterial.color.set(p.select);
+    for (const m of this.#meshes.values()) this.#tint(m);
     this.#edgeMaterial.color.set(p.edge);
     this.#buildBed();
     this.requestRender();
@@ -171,25 +179,59 @@ export class Viewport {
     this.bed.add(lines([0, 0, 0, x, 0, 0, x, 0, 0, x, y, 0, x, y, 0, 0, y, 0, 0, y, 0, 0, 0, 0], this.#palette.bedEdge));
   }
 
-  /** Replaces the document's meshes. Small parts get crease edges for a CAD look. */
+  /** Replaces the document's meshes. Small bodies get crease edges for a CAD look. */
   setParts(parts: Part[]) {
-    for (const m of this.#meshes.values()) this.#dispose(m);
+    for (const m of [...this.#meshes.values(), ...this.#tools.values()]) this.#dispose(m);
     this.parts.clear();
     this.#meshes.clear();
+    this.#tools.clear();
     for (const p of parts) {
       const g = geometryOf(p);
-      const mesh = new Mesh(g, p.id === this.#selected ? this.#selectMaterial : this.#partMaterial);
-      mesh.userData.featureId = p.id;
-      if (p.triangles <= 50_000) mesh.add(new LineSegments(new EdgesGeometry(g, 30), this.#edgeMaterial));
+      if (p.flags === TOOL) {
+        const ghost = new Mesh(g, this.#ghostMaterial);
+        ghost.userData.featureId = p.id;
+        ghost.userData.ghost = true;
+        ghost.visible = p.id === this.#selected;
+        ghost.renderOrder = 1;
+        this.parts.add(ghost);
+        this.#tools.set(p.id, ghost);
+        continue;
+      }
+      g.setAttribute("color", new BufferAttribute(new Float32Array(p.positions.length), 3));
+      const mesh = new Mesh(g, this.#selectMaterial);
+      mesh.userData.features = p.features;
+      if (p.triangles <= 100_000) mesh.add(new LineSegments(new EdgesGeometry(g, 30), this.#edgeMaterial));
       this.parts.add(mesh);
       this.#meshes.set(p.id, mesh);
+      this.#tint(mesh);
     }
     this.requestRender();
   }
 
+  /** Colours a body's triangles: the selected feature's in the select colour. */
+  #tint(mesh: Mesh) {
+    const colors = mesh.geometry.getAttribute("color") as BufferAttribute | undefined;
+    const features = mesh.userData.features as Uint32Array | undefined;
+    if (!colors || !features) return;
+    const base = new Color(this.#palette.part);
+    const sel = new Color(this.#palette.part).lerp(new Color(this.#palette.select), 0.6);
+    const arr = colors.array as Float32Array;
+    for (let t = 0; t < features.length; t++) {
+      const c = features[t] === this.#selected ? sel : base;
+      for (let k = 0; k < 3; k++) {
+        const o = t * 9 + k * 3;
+        arr[o] = c.r;
+        arr[o + 1] = c.g;
+        arr[o + 2] = c.b;
+      }
+    }
+    colors.needsUpdate = true;
+  }
+
   setSelected(id: number | null) {
     this.#selected = id;
-    for (const [fid, m] of this.#meshes) m.material = fid === id ? this.#selectMaterial : this.#partMaterial;
+    for (const m of this.#meshes.values()) this.#tint(m);
+    for (const [fid, g] of this.#tools) g.visible = fid === id;
     this.requestRender();
   }
 
@@ -213,8 +255,13 @@ export class Viewport {
     const r = this.canvas.getBoundingClientRect();
     const ndc = new Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.#raycaster.setFromCamera(ndc, this.camera);
-    const hit = this.#raycaster.intersectObjects(objects, true).find((h) => h.object instanceof Mesh);
-    return hit ? ((hit.object.userData.featureId as number | undefined) ?? 0) : null;
+    const hits = this.#raycaster.intersectObjects(objects, true).filter((h) => h.object instanceof Mesh);
+    // A body triangle names its feature; a visible ghost is picked only if nothing solid is in front.
+    const hit = hits.find((h) => !h.object.userData.ghost) ?? hits.find((h) => h.object.visible);
+    if (!hit) return null;
+    const features = hit.object.userData.features as Uint32Array | undefined;
+    if (features && hit.faceIndex != null) return features[hit.faceIndex] ?? null;
+    return (hit.object.userData.featureId as number | undefined) ?? 0;
   }
 
   /** Points the camera at everything on the plate (or the plate when empty). */
@@ -287,7 +334,7 @@ export class Viewport {
       const g = (c as Mesh).geometry as BufferGeometry | undefined;
       g?.dispose();
       const m = (c as Mesh).material as Material | undefined;
-      if (m && m !== this.#partMaterial && m !== this.#selectMaterial && m !== this.#edgeMaterial) m.dispose();
+      if (m && m !== this.#partMaterial && m !== this.#selectMaterial && m !== this.#edgeMaterial && m !== this.#ghostMaterial) m.dispose();
     });
   }
 
@@ -303,6 +350,8 @@ export class Viewport {
     this.#partMaterial.dispose();
     this.#selectMaterial.dispose();
     this.#edgeMaterial.dispose();
+    this.#ghostMaterial.dispose();
+    for (const m of this.#tools.values()) this.#dispose(m);
     this.renderer.dispose();
   }
 }
