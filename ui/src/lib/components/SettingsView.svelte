@@ -3,6 +3,7 @@
   import LinuxRendering from "./LinuxRendering.svelte";
   import { settings, UI_SCALE_STEPS, PIXEL_RATIO_STEPS } from "../stores/settings.svelte";
   import { ui } from "../stores/ui.svelte";
+  import { updates } from "../stores/updates.svelte";
   import { THEMES, THEME_IDS } from "../theme/themes";
 
   const s = $derived(settings.value);
@@ -79,6 +80,37 @@
     {#if info?.render.supported}
       <LinuxRendering render={info.render} />
     {/if}
+    <Panel title="UPDATES">
+      <div class="rows">
+        <label class="row check">
+          <span class="label">Install test builds automatically</span>
+          <input type="checkbox" checked={s.autoUpdate} onchange={(e) => void settings.update({ autoUpdate: e.currentTarget.checked })} />
+        </label>
+        <div class="row">
+          <span class="small">
+            {#if updates.installed}
+              {updates.installed} is installed; restart to use it.
+            {:else if updates.status?.kind === "available"}
+              {updates.status.version} is available.
+            {:else if updates.status?.kind === "upToDate"}
+              Up to date ({updates.status.current}).
+            {:else if updates.status?.kind === "notSupported"}
+              {updates.status.reason}
+            {:else}
+              Not checked yet.
+            {/if}
+          </span>
+          {#if updates.installed}
+            <button type="button" class="btn primary tiny" onclick={() => void updates.restart()}>RESTART</button>
+          {:else}
+            <button type="button" class="btn ghost tiny" disabled={updates.busy} onclick={() => void updates.check()}>{updates.busy ? "CHECKING…" : "CHECK NOW"}</button>
+          {/if}
+        </div>
+        {#if updates.error}<p class="error small">{updates.error}</p>{/if}
+        <p class="muted small">New builds come from Shim's GitHub releases. Each push to main publishes one.</p>
+      </div>
+    </Panel>
+
     <Panel title="ABOUT">
       {#if info}
         <dl>

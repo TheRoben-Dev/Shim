@@ -101,7 +101,7 @@ fn glx_renderer() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn app_info() -> AppInfo {
+pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let os_name = if cfg!(target_os = "macos") {
         run("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
@@ -113,7 +113,7 @@ pub fn app_info() -> AppInfo {
         _ => d,
     });
     AppInfo {
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: app.package_info().version.to_string(),
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         os_name,

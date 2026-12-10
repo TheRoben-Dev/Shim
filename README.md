@@ -4,6 +4,18 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 
 **Status: week 1 of the MVP.** The app shell, the 3D viewport, the document model with undo, and the viewport performance test are in. Modelling is limited to boxes, cylinders and spheres you can size, place and rotate; booleans (Manifold) start in week 2.
 
+## Install the test build
+
+Linux (x86_64, uses your system WebKitGTK 4.1):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/main/scripts/install.sh | bash
+```
+
+macOS (Apple silicon): the `.dmg` from the [latest release](https://github.com/TheRoben-Dev/Shim/releases/latest); right-click → Open the first time.
+
+Every push to `main` publishes a release `v0.1.N`. Installed copies check GitHub on start and every 30 minutes, install the new build in place and offer a restart (Settings → Updates to turn that off). Source builds and package-manager installs don't update themselves.
+
 ## Week 1: viewport performance test
 
 **Result so far: PASS.** On CachyOS with Hyprland/Wayland, WebKitGTK 2.54 and an RTX 4070 SUPER, all three render modes held the display's 60 fps with 200k triangles, and with 1M. The viewport stays on three.js/WebGL. Details in [docs/perf-results.md](docs/perf-results.md).

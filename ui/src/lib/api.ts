@@ -97,6 +97,7 @@ export interface AppSettings {
   pixelRatio: number;
   antialias: boolean;
   showFps: boolean;
+  autoUpdate: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -107,7 +108,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pixelRatio: 0,
   antialias: true,
   showFps: false,
+  autoUpdate: true,
 };
+
+export type UpdateStatus =
+  | { kind: "notSupported"; reason: string }
+  | { kind: "upToDate"; current: string }
+  | { kind: "available"; current: string; version: string; notes: string | null; size: number };
+
+export type InstallResult = { kind: "installed"; version: string } | { kind: "upToDate" };
 
 export interface PerfConfig {
   triangles: number;
@@ -142,6 +151,10 @@ export const api = {
   docNew: (mode?: Mode) => call<DocState>("doc_new", { mode: mode ?? null }),
   /** `SHM1` bytes; decode with `decodeMesh`. */
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
+
+  updateCheck: () => call<UpdateStatus>("update_check"),
+  updateInstall: () => call<InstallResult>("update_install"),
+  updateRestart: () => call<void>("update_restart"),
 
   perfMesh: (triangles: number) => call<ArrayBuffer>("perf_mesh", { triangles }),
   perfAutorun: () => call<PerfConfig | null>("perf_autorun"),

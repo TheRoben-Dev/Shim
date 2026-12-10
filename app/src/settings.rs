@@ -21,6 +21,8 @@ pub struct AppSettings {
     pub antialias: bool,
     /// Frame rate readout in the status bar.
     pub show_fps: bool,
+    /// Download and install new test builds in the background.
+    pub auto_update: bool,
 }
 
 impl Default for AppSettings {
@@ -33,6 +35,7 @@ impl Default for AppSettings {
             pixel_ratio: 0.0,
             antialias: true,
             show_fps: false,
+            auto_update: true,
         }
     }
 }

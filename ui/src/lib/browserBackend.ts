@@ -187,6 +187,8 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       return r(encodeMesh([perfMeshJs(args.triangles as number)]));
     case "perf_autorun":
       return r(new URLSearchParams(location.search).has("perf") ? { triangles: 200_000, seconds: 8, outDir: null } : null);
+    case "update_check":
+      return r({ kind: "notSupported", reason: "Browser preview" });
     case "perf_report_save":
       return r({ paths: [] });
   }

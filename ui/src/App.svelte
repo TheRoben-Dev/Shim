@@ -7,6 +7,8 @@
   import PerfView from "./lib/components/PerfView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import StatusBar from "./lib/components/StatusBar.svelte";
+  import UpdateBanner from "./lib/components/UpdateBanner.svelte";
+  import { updates } from "./lib/stores/updates.svelte";
   import { api, errorText, type PerfConfig } from "./lib/api";
   import { docStore } from "./lib/stores/doc.svelte";
   import { settings } from "./lib/stores/settings.svelte";
@@ -23,8 +25,14 @@
     settings.apply();
   });
 
+  let stopUpdates = () => {};
+
   onMount(() => {
-    const stop = settings.watchReducedMotion();
+    const stopMotion = settings.watchReducedMotion();
+    const stop = () => {
+      stopMotion();
+      stopUpdates();
+    };
     void (async () => {
       try {
         await settings.load();
@@ -35,6 +43,7 @@
           ui.view = "perf";
         } else {
           await docStore.newDoc(settings.value.defaultMode);
+          stopUpdates = updates.start();
         }
       } catch (e) {
         fatal = errorText(e);
@@ -76,6 +85,7 @@
 
 <div class="shell">
   <TopBar />
+  <UpdateBanner />
   <main>
     {#if fatal}
       <p class="error pad">Shim couldn't start: {fatal}</p>
@@ -99,7 +109,7 @@
 <style>
   .shell {
     display: grid;
-    grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--strip-h);
+    grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--strip-h);
     height: 100%;
   }
   main {

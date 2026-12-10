@@ -5,6 +5,7 @@ mod commands;
 mod perf;
 mod platform;
 mod settings;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -80,6 +81,7 @@ pub fn run(args: Args) {
     platform::apply_webview_workarounds(args.render);
 
     tauri::Builder::default()
+        .manage(update::Updater::default())
         .manage(AppState { session: Mutex::new(shim_core::Session::default()), perf: args.perf })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -97,6 +99,9 @@ pub fn run(args: Args) {
             perf::perf_mesh,
             perf::perf_autorun,
             perf::perf_report_save,
+            update::update_check,
+            update::update_install,
+            update::update_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shim");

@@ -1,16 +1,17 @@
 name: CI
 
+# Every push to main publishes a test build as release v0.1.<run number>.
+# Installed copies of Shim pick it up by themselves (app/src/update.rs).
 on:
   push:
     branches: [main]
-    # A v* tag also publishes the builds as a GitHub prerelease.
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # A newer push to main replaces a release that is still building.
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,9 +26,13 @@ env:
 jobs:
   checks:
     name: Lint & test
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=0.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
       - name: Install Linux build deps
         run: |
           sudo rm -f /var/lib/man-db/auto-update
@@ -65,14 +70,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 22.04's glibc keeps the plain binary runnable on older and rolling distros alike.
+          # 22.04's glibc keeps the binary runnable on older and rolling distros alike.
           - name: linux-x86_64
             os: ubuntu-22.04
-            bundles: deb,rpm,appimage
-          - name: macos-arm64
+            bundles: appimage
+          - name: macos-aarch64
             os: macos-latest
-            bundles: dmg
+            bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.checks.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux build deps
@@ -92,20 +99,25 @@ jobs:
         with:
           key: ${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The app reports and compares this version (tauri.conf reads package.json).
+      - name: Stamp version
+        run: npm pkg set version="$VERSION"
       - name: Build
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
       - name: Collect
         shell: bash
         run: |
           mkdir -p out
-          v=$(node -p 'require("./package.json").version')
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            # The plain binary uses the system WebKitGTK (what the perf test should measure on Arch).
-            mkdir -p "shim-$v-linux-x86_64"
-            cp target/release/shim scripts/perf-test.sh LICENSE "shim-$v-linux-x86_64/"
-            tar czf "out/shim-$v-linux-x86_64.tar.gz" "shim-$v-linux-x86_64"
-            cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage out/
+            # The plain binary uses the system WebKitGTK; install.sh puts it in ~/.local.
+            d="shim-$VERSION-linux-x86_64"
+            mkdir -p "$d"
+            cp target/release/shim scripts/perf-test.sh scripts/install.sh LICENSE "$d/"
+            cp app/icons/128x128@2x.png "$d/shim.png"
+            tar czf "out/$d.tar.gz" "$d"
+            cp target/release/bundle/appimage/*.AppImage out/
           else
+            tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
             cp target/release/bundle/dmg/*.dmg out/
           fi
           ls -la out
@@ -116,13 +128,15 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Prerelease
-    # Publish whatever built: a stuck macOS runner shouldn't hold back the Linux binary.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
-    needs: build
+    name: Publish test build
+    # Publish whatever built: a stuck macOS runner shouldn't hold back Linux.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.result == 'success' }}
+    needs: [checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.checks.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -131,8 +145,17 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           ls -la dist
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --prerelease --title "Shim $TAG" \
-            --notes "Week-1 foundation build. Unsigned. Linux: the tar.gz holds the plain binary (uses your system WebKitGTK) and perf-test.sh. macOS: right-click → Open the first time."
+          [ -n "$(ls dist)" ] || { echo "::error::nothing built"; exit 1; }
+          cat > notes.md <<NOTES
+          Test build from main at ${GITHUB_SHA::7}. Installed copies update themselves.
+
+          Linux (CachyOS/Arch and others, x86_64), installs into ~/.local and uses your system WebKitGTK:
+
+              curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install.sh | bash
+
+          macOS (Apple silicon): open the .dmg, drag Shim to Applications, then right-click → Open the first time (unsigned).
+          NOTES
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Shim $VERSION (test build)" --notes-file notes.md --latest
