@@ -2,7 +2,15 @@
 
 CAD for the small things you print. An offline desktop modeller for boxes, brackets, spacers and clips: Tinkercad's ease, real millimetre precision, and a tool that knows your printer. Linux and macOS first, Windows after. MIT licence.
 
-**Status: week 1 of the MVP.** The app shell, the 3D viewport, the document model with undo, and the viewport performance test are in. Modelling is limited to boxes, cylinders and spheres you can size, place and rotate; booleans (Manifold) start in week 2.
+**Status: MVP in progress (weeks 1–5 of 9 done).** What's in:
+
+- Shapes: box, cylinder, sphere, cone, wedge, tube, text (raised or engraved).
+- Booleans (Manifold): join, hole, intersect, new body. Patterns (linear, circular), mirror, place on plate, center.
+- Drag parts across the plate with grid snap; push/pull flat faces (P).
+- Screw holes M2–M12 and #4-40 to 3/8"-16 with countersink, counterbore or nut trap; hardware pockets for heat-set inserts (by length), magnets, bearings and nuts (Advanced). Print fit: tight, normal, loose.
+- Templates: box with lid, Gridfinity bin and baseplate, L bracket, wall hook, cable clip, fan mount, phone stand.
+- Files: open and save as 3MF (slicers open it; Shim keeps the feature list inside), export STL or 3MF, send to Bambu Studio or OrcaSlicer, import watertight STL/3MF meshes.
+- Print checks for the A1 mini: fit, on-plate, overhangs, thin floors and walls around pockets, small text.
 
 ## Install the test build
 
@@ -27,7 +35,7 @@ The risk for this stack is WebGL speed in WebKitGTK on Linux. The test answers i
 **Quickest, no build (Arch / KDE, x86_64):** downloads the latest prebuilt binary, which uses your system WebKitGTK:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/claude/project-thread-qzyl8v/scripts/perf-test.sh | bash
+curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/main/scripts/perf-test.sh | bash
 ```
 
 **Or build from source:**
