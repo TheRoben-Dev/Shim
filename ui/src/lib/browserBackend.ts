@@ -104,6 +104,11 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "hole": {
+      // Preview only: the shaft as a cylinder hanging down from the origin.
+      const depth = k.through ? 40 : k.depth;
+      return new CylinderGeometry(k.diameter / 2, k.diameter / 2, depth, k.segments).rotateX(Math.PI / 2).translate(0, 0, -depth / 2);
+    }
     case "wedge": {
       const s = new Shape([new Vector2(0, 0), new Vector2(k.size[0], 0), new Vector2(k.size[0], k.size[2])]);
       return new ExtrudeGeometry(s, { depth: k.size[1], bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, k.size[1], 0);

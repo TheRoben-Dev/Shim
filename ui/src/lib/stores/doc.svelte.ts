@@ -3,7 +3,7 @@
  * Rust core, which answers with the new state; the UI never edits the
  * document itself. Meshes are fetched as raw bytes after each change.
  */
-import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode } from "../api";
+import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode, type Op } from "../api";
 import { decodeMesh, type Part } from "../mesh";
 import { BED } from "../viewport/viewport";
 
@@ -97,11 +97,27 @@ class DocStore {
     return this.#take(api.docNew(mode));
   }
 
-  async add(kind: FeatureKind, position: [number, number, number]) {
+  async add(kind: FeatureKind, position: [number, number, number], op: Op = "join") {
     const before = new Set(this.doc?.features.map((f) => f.id));
-    await this.apply(`Add ${kind.type}`, [{ type: "add", kind, transform: { position, rotation: [0, 0, 0] } }]);
+    await this.apply(`Add ${kind.type}`, [{ type: "add", kind, op, transform: { position, rotation: [0, 0, 0] } }]);
     const made = this.doc?.features.find((f) => !before.has(f.id));
     if (made) this.selected = made.id;
+  }
+
+  /** Adds a hole centred on top of the selected solid (or the last one), else mid-plate. */
+  async addHole(kind: FeatureKind) {
+    const solids = this.doc?.features.filter((f) => f.op !== "cut" && f.kind.type !== "hole") ?? [];
+    const target = solids.find((f) => f.id === this.selected) ?? solids.at(-1);
+    let at: [number, number, number] = [BED.x / 2, BED.y / 2, 0];
+    if (target) {
+      try {
+        const b = await api.docFeatureBounds(target.id);
+        if (b) at = [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, b[1][2]].map((v) => Math.round(v * 1000) / 1000) as typeof at;
+      } catch (e) {
+        this.#fail(e);
+      }
+    }
+    return this.add(kind, at, "cut");
   }
 
   remove(id: number) {

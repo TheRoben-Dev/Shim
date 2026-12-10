@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use manifold_csg::{CrossSection, Manifold, MeshGL64};
 
-use crate::document::{Document, Feature, FeatureId, FeatureKind, Op, Pattern};
+use crate::document::{Document, Feature, FeatureId, FeatureKind, HoleHead, Op, Pattern};
 use crate::mesh::Mesh;
 
 /// Normals across edges sharper than this stay creased (cylinder sides
@@ -46,8 +46,42 @@ fn segs(n: u32) -> i32 {
     n.clamp(3, 512) as i32
 }
 
+/// How far hole shapes reach above the surface, so the cut never leaves a skin.
+const OVERSHOOT: f64 = 0.2;
+
 /// The solid a feature describes, at its own origin.
 pub fn solid(kind: &FeatureKind) -> Manifold {
+    solid_reaching(kind, None)
+}
+
+/// A hole's shape: shaft down to -depth, head at the top, both poking `OVERSHOOT` above 0.
+fn hole(diameter: f64, depth: f64, head: HoleHead, segments: u32) -> Manifold {
+    let r = diameter / 2.0;
+    let n = segs(segments);
+    let shaft = Manifold::cylinder(depth + OVERSHOOT, r, r, n, false).translate(0.0, 0.0, -depth);
+    let top = match head {
+        HoleHead::Plain => return shaft,
+        HoleHead::Countersink { diameter: d, angle } => {
+            let rh = d / 2.0;
+            let h = (rh - r) / (angle.to_radians() / 2.0).tan();
+            Manifold::cylinder(h, r, rh, n, false)
+                .translate(0.0, 0.0, -h)
+                .union(&Manifold::cylinder(OVERSHOOT, rh, rh, n, false))
+        }
+        HoleHead::Counterbore { diameter: d, depth: h } => {
+            Manifold::cylinder(h + OVERSHOOT, d / 2.0, d / 2.0, n, false).translate(0.0, 0.0, -h)
+        }
+        HoleHead::NutTrap { across_flats, depth: h } => {
+            // Six-sided cylinder: corners on ±X, flats facing ±Y.
+            let rc = across_flats / 3f64.sqrt();
+            Manifold::cylinder(h + OVERSHOOT, rc, rc, 6, false).translate(0.0, 0.0, -h)
+        }
+    };
+    shaft.union(&top)
+}
+
+/// `through`: for a through hole, how deep it must go to clear everything.
+fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
     match *kind {
         FeatureKind::Box { size } => Manifold::cube(size[0], size[1], size[2], false),
         FeatureKind::Cylinder { radius, height, segments } => {
@@ -67,14 +101,25 @@ pub fn solid(kind: &FeatureKind) -> Manifold {
                 .difference(&CrossSection::circle(inner_radius, segs(segments)));
             Manifold::extrude(&ring, height)
         }
+        FeatureKind::Hole { diameter, depth, through: thru, head, segments } => {
+            let depth = match through {
+                Some(d) if thru => d.max(depth),
+                _ => depth,
+            };
+            hole(diameter, depth, head, segments)
+        }
     }
 }
 
 /// The feature's solid in the part: mirrored, rotated, moved, then patterned.
 pub fn placed(f: &Feature) -> Manifold {
+    placed_reaching(f, None)
+}
+
+fn placed_reaching(f: &Feature, through: Option<f64>) -> Manifold {
     let [rx, ry, rz] = f.transform.rotation;
     let [x, y, z] = f.transform.position;
-    let mut m = solid(&f.kind);
+    let mut m = solid_reaching(&f.kind, through);
     for (axis, on) in f.transform.mirror.iter().enumerate() {
         if *on {
             let mut n = [0.0; 3];
@@ -168,8 +213,29 @@ pub fn evaluate(doc: &Document) -> Evaluated {
     let mut bodies: Vec<Manifold> = Vec::new();
     let mut tools = Vec::new();
     for f in doc.features.iter().filter(|f| !f.suppressed) {
-        let m = placed(f).as_original(-1);
+        // A through hole is sized to clear the bodies so far, and its ghost is trimmed to them.
+        let clear = match f.kind {
+            FeatureKind::Hole { through: true, .. } => bodies_box(&bodies),
+            _ => None,
+        };
+        let reach = clear.map(|(lo, hi)| {
+            let p = f.transform.position;
+            let diag = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt();
+            let far = (0..3).map(|i| (p[i] - (lo[i] + hi[i]) / 2.0).powi(2)).sum::<f64>().sqrt();
+            2.0 * (diag + far) + 1.0
+        });
+        let m = placed_reaching(f, reach).as_original(-1);
         owners.insert(m.original_id() as u32, f.id);
+        let ghost = |m: &Manifold| match clear {
+            Some((lo, hi)) => {
+                let g = 1.0;
+                let bx =
+                    Manifold::cube(hi[0] - lo[0] + 2.0 * g, hi[1] - lo[1] + 2.0 * g, hi[2] - lo[2] + 2.0 * g, false)
+                        .translate(lo[0] - g, lo[1] - g, lo[2] - g);
+                to_body(&m.intersection(&bx), &owners).mesh
+            }
+            None => to_body(m, &owners).mesh,
+        };
         match f.op {
             Op::Join => match bodies.last_mut() {
                 Some(b) => *b = b.union(&m),
@@ -180,17 +246,33 @@ pub fn evaluate(doc: &Document) -> Evaluated {
                 for b in &mut bodies {
                     *b = b.difference(&m);
                 }
-                tools.push((f.id, to_body(&m, &owners).mesh));
+                tools.push((f.id, ghost(&m)));
             }
             Op::Intersect => {
                 if let Some(b) = bodies.last_mut() {
                     *b = b.intersection(&m);
                 }
-                tools.push((f.id, to_body(&m, &owners).mesh));
+                tools.push((f.id, ghost(&m)));
             }
         }
     }
     Evaluated { bodies: bodies.iter().filter(|b| !b.is_empty()).map(|b| to_body(b, &owners)).collect(), tools }
+}
+
+/// Bounds of all bodies so far, or None when there are none.
+fn bodies_box(bodies: &[Manifold]) -> Option<([f64; 3], [f64; 3])> {
+    let mut out: Option<([f64; 3], [f64; 3])> = None;
+    for b in bodies.iter().filter_map(|b| b.bounding_box()) {
+        let (lo, hi) = (b.min(), b.max());
+        out = Some(match out {
+            None => (lo, hi),
+            Some((a, z)) => (
+                [a[0].min(lo[0]), a[1].min(lo[1]), a[2].min(lo[2])],
+                [z[0].max(hi[0]), z[1].max(hi[1]), z[2].max(hi[2])],
+            ),
+        });
+    }
+    out
 }
 
 /// Volume of the finished part, mm³ (for print estimates and tests).
@@ -336,5 +418,60 @@ mod tests {
         let b = &evaluate(&doc).bodies[0].mesh;
         // A box only has axis normals.
         assert!(b.normals.chunks_exact(3).all(|n| n.iter().filter(|v| v.abs() > 0.99).count() == 1));
+    }
+
+    fn hole(diameter: f64, depth: f64, through: bool, head: HoleHead) -> FeatureKind {
+        FeatureKind::Hole { diameter, depth, through, head, segments: 256 }
+    }
+
+    #[test]
+    fn holes() {
+        let cyl = |r: f64, h: f64| PI * r * r * h;
+        let block = |doc: &mut Document| {
+            add(doc, FeatureKind::Box { size: [40.0, 40.0, 10.0] }, Op::Join, [0.0, 0.0, 0.0]);
+        };
+        let full = 40.0 * 40.0 * 10.0;
+        // Blind, 4 mm deep.
+        let mut doc = Document::default();
+        block(&mut doc);
+        add(&mut doc, hole(6.0, 4.0, false, HoleHead::Plain), Op::Cut, [20.0, 20.0, 10.0]);
+        assert!(close(volume(&doc), full - cyl(3.0, 4.0), 2e-3));
+        // Through ignores depth and the ghost stays near the part.
+        let mut doc = Document::default();
+        block(&mut doc);
+        add(&mut doc, hole(6.0, 1.0, true, HoleHead::Plain), Op::Cut, [20.0, 20.0, 10.0]);
+        assert!(close(volume(&doc), full - cyl(3.0, 10.0), 2e-3));
+        let ev = evaluate(&doc);
+        let (lo, hi) = ev.tools[0].1.bounds().unwrap();
+        assert!(lo[2] >= -1.01 && hi[2] <= 11.01, "{lo:?} {hi:?}");
+        // Counterbore: 10 mm wide, 3 deep, on a through 6 mm hole.
+        let mut doc = Document::default();
+        block(&mut doc);
+        let head = HoleHead::Counterbore { diameter: 10.0, depth: 3.0 };
+        add(&mut doc, hole(6.0, 1.0, true, head), Op::Cut, [20.0, 20.0, 10.0]);
+        assert!(close(volume(&doc), full - cyl(5.0, 3.0) - cyl(3.0, 7.0), 2e-3));
+        // Countersink 90°: cone from r 5 to r 3 over 2 mm.
+        let mut doc = Document::default();
+        block(&mut doc);
+        let head = HoleHead::Countersink { diameter: 10.0, angle: 90.0 };
+        add(&mut doc, hole(6.0, 1.0, true, head), Op::Cut, [20.0, 20.0, 10.0]);
+        let cone = PI * 2.0 / 3.0 * (25.0 + 15.0 + 9.0);
+        assert!(close(volume(&doc), full - cone - cyl(3.0, 8.0), 2e-3));
+        // Nut trap: M3 nut, 5.5 across flats, 2.4 deep.
+        let mut doc = Document::default();
+        block(&mut doc);
+        let head = HoleHead::NutTrap { across_flats: 5.5, depth: 2.4 };
+        add(&mut doc, hole(3.2, 1.0, true, head), Op::Cut, [20.0, 20.0, 10.0]);
+        let hex = 3f64.sqrt() / 2.0 * 5.5 * 5.5 * 2.4;
+        assert!(close(volume(&doc), full - hex - cyl(1.6, 7.6), 2e-3));
+    }
+
+    #[test]
+    fn hole_heads_validate() {
+        let bad = hole(6.0, 5.0, false, HoleHead::Counterbore { diameter: 5.0, depth: 2.0 });
+        assert!(bad.validate().is_err());
+        let bad = hole(6.0, 5.0, false, HoleHead::Countersink { diameter: 10.0, angle: 200.0 });
+        assert!(bad.validate().is_err());
+        assert!(hole(6.0, 5.0, false, HoleHead::Plain).validate().is_ok());
     }
 }

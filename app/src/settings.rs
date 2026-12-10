@@ -25,6 +25,8 @@ pub struct AppSettings {
     pub auto_update: bool,
     /// Grid step for dragging parts, mm; 0 turns snapping off.
     pub snap_step: f64,
+    /// Print fit for holes and lids: "tight", "normal" or "loose".
+    pub fit: String,
 }
 
 impl Default for AppSettings {
@@ -39,6 +41,7 @@ impl Default for AppSettings {
             show_fps: false,
             auto_update: true,
             snap_step: 1.0,
+            fit: "normal".into(),
         }
     }
 }
@@ -71,6 +74,9 @@ impl AppSettings {
             self.snap_step = 1.0;
         }
         self.snap_step = self.snap_step.min(50.0);
+        if !matches!(self.fit.as_str(), "tight" | "normal" | "loose") {
+            self.fit = "normal".into();
+        }
         self
     }
 }

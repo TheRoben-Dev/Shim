@@ -107,6 +107,23 @@ pub enum FeatureKind {
     Wedge { size: [f64; 3] },
     /// Hollow cylinder (a spacer), centred on the origin.
     Tube { outer_radius: f64, inner_radius: f64, height: f64, segments: u32 },
+    /// Screw hole drilled down (-Z) from the origin, which sits on the surface. `through` ignores
+    /// `depth` and goes through everything below. Usually added with `Op::Cut`.
+    Hole { diameter: f64, depth: f64, through: bool, head: HoleHead, segments: u32 },
+}
+
+/// What a hole has at its top (surface) end.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum HoleHead {
+    #[default]
+    Plain,
+    /// Cone for flat-head screws; `angle` is the included angle (90° for metric).
+    Countersink { diameter: f64, angle: f64 },
+    /// Flat-bottomed pocket for socket-head screws.
+    Counterbore { diameter: f64, depth: f64 },
+    /// Hexagonal pocket for a captive nut, measured across the flats.
+    NutTrap { across_flats: f64, depth: f64 },
 }
 
 impl FeatureKind {
@@ -118,6 +135,7 @@ impl FeatureKind {
             Self::Cone { .. } => "Cone",
             Self::Wedge { .. } => "Wedge",
             Self::Tube { .. } => "Tube",
+            Self::Hole { .. } => "Hole",
         }
     }
 
@@ -174,6 +192,40 @@ impl FeatureKind {
                 }
                 len("Height", *height)?;
                 segs(*segments)
+            }
+            Self::Hole { diameter, depth, head, segments, .. } => {
+                len("Diameter", *diameter)?;
+                len("Depth", *depth)?;
+                segs(*segments)?;
+                match *head {
+                    HoleHead::Plain => Ok(()),
+                    HoleHead::Countersink { diameter: d, angle } => {
+                        len("Countersink diameter", d)?;
+                        if d <= *diameter {
+                            return Err(Error::Invalid("the countersink must be wider than the hole".into()));
+                        }
+                        if !(angle.is_finite() && (30.0..=150.0).contains(&angle)) {
+                            return Err(Error::Invalid("countersink angle must be 30–150°".into()));
+                        }
+                        Ok(())
+                    }
+                    HoleHead::Counterbore { diameter: d, depth: h } => {
+                        len("Counterbore diameter", d)?;
+                        len("Counterbore depth", h)?;
+                        if d <= *diameter {
+                            return Err(Error::Invalid("the counterbore must be wider than the hole".into()));
+                        }
+                        Ok(())
+                    }
+                    HoleHead::NutTrap { across_flats, depth: h } => {
+                        len("Nut width", across_flats)?;
+                        len("Nut trap depth", h)?;
+                        if across_flats <= *diameter {
+                            return Err(Error::Invalid("the nut must be wider than the hole".into()));
+                        }
+                        Ok(())
+                    }
+                }
             }
         }
     }

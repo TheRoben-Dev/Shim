@@ -3,6 +3,8 @@
   import { docStore } from "../stores/doc.svelte";
   import type { Feature, FeatureKind } from "../api";
   import { BED } from "../viewport/viewport";
+  import { settings } from "../stores/settings.svelte";
+  import { SCREWS, holeFor } from "../holes";
 
   const cx = BED.x / 2;
   const cy = BED.y / 2;
@@ -34,6 +36,8 @@
         return k.size.map((v) => +v.toFixed(2)).join(" × ");
       case "tube":
         return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "hole":
+        return `⌀ ${+k.diameter.toFixed(2)} ${k.through ? "through" : `× ${+k.depth.toFixed(2)}`}${k.head.type === "plain" ? "" : ` · ${k.head.type === "nutTrap" ? "nut" : k.head.type}`}`;
     }
   }
 
@@ -53,6 +57,12 @@
     {#each PRIMITIVES as p (p.label)}
       <button type="button" class="btn ghost tiny" onclick={() => void docStore.add(p.kind, p.at)}>+ {p.label}</button>
     {/each}
+    <button
+      type="button"
+      class="btn ghost tiny"
+      title="Screw hole on top of the selected part (M3 by default)"
+      onclick={() => void docStore.addHole(holeFor(SCREWS[2], "plain", settings.value.fit))}>+ Hole</button
+    >
   </div>
   {#if features.length === 0}
     <p class="muted small empty">Add a primitive to start. Templates arrive in week 3.</p>

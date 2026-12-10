@@ -2,7 +2,9 @@
   import Panel from "./Panel.svelte";
   import MmField from "./MmField.svelte";
   import { docStore } from "../stores/doc.svelte";
-  import type { Feature, FeatureKind, Op, Pattern, Vec3 } from "../api";
+  import { settings } from "../stores/settings.svelte";
+  import { SCREWS, holeFor, headFor, screwOf, type HeadType } from "../holes";
+  import type { Feature, FeatureKind, HoleHead, Op, Pattern, Vec3 } from "../api";
 
   const f = $derived(docStore.selectedFeature);
   const advanced = $derived(docStore.mode === "advanced");
@@ -13,7 +15,7 @@
   }
 
   function setVec(f: Feature, which: "position" | "rotation", axis: number, v: number) {
-    const t = { position: [...f.transform.position] as Vec3, rotation: [...f.transform.rotation] as Vec3 };
+    const t = { ...f.transform, position: [...f.transform.position] as Vec3, rotation: [...f.transform.rotation] as Vec3 };
     t[which][axis] = v;
     const label = which === "position" ? "Move" : "Rotate";
     void docStore.apply(`${label} ${f.name}`, [{ type: "setTransform", id: f.id, transform: t }], `${f.id}:${which}${axis}`);
@@ -27,6 +29,25 @@
     return type === "linear"
       ? { type: "linear", count: 3, spacing: [25, 0, 0] }
       : { type: "circular", count: 6, center: [f.transform.position[0] + 20, f.transform.position[1]], angle: 360 };
+  }
+
+  const HEADS: { id: HeadType; label: string; hint: string }[] = [
+    { id: "plain", label: "PLAIN", hint: "Straight hole" },
+    { id: "countersink", label: "SINK", hint: "Countersink for flat-head screws" },
+    { id: "counterbore", label: "BORE", hint: "Counterbore for socket-head screws" },
+    { id: "nutTrap", label: "NUT", hint: "Hex pocket for a captive nut" },
+  ];
+
+  type HoleKind = Extract<FeatureKind, { type: "hole" }>;
+
+  function setHead(f: Feature, k: HoleKind, type: HeadType) {
+    const s = screwOf(k, settings.value.fit) ?? SCREWS[2];
+    setKind(f, "Hole head", { ...k, head: headFor(s, type, settings.value.fit) }, "head");
+    end();
+  }
+
+  function setHeadNum(f: Feature, k: HoleKind, field: string, v: number) {
+    setKind(f, "Hole head", { ...k, head: { ...k.head, [field]: v } as HoleHead }, `head:${field}`);
   }
 
   const SIMPLE_OPS: { id: Op; label: string }[] = [
@@ -107,6 +128,41 @@
         {#if advanced}
           <MmField label="Segments" unit="" digits={0} value={k.segments} min={3} max={512} onInput={(v) => setKind(f, "Segments", { ...k, segments: Math.round(v) }, "seg")} onEnd={end} />
         {/if}
+      {:else if f.kind.type === "hole"}
+        {@const k = f.kind}
+        {@const screw = screwOf(k, settings.value.fit)}
+        <div class="tabstrip choice sm wrap" role="radiogroup" aria-label="Screw size">
+          {#each SCREWS as s (s.name)}
+            <button type="button" role="radio" aria-checked={screw?.name === s.name} onclick={() => { setKind(f, `Size ${s.name}`, holeFor(s, k.head.type, settings.value.fit, k), "screw"); end(); }}>{s.name}</button>
+          {/each}
+        </div>
+        <MmField label="Diameter" value={k.diameter} min={0.1} onInput={(v) => setKind(f, "Diameter", { ...k, diameter: v }, "d")} onEnd={end} />
+        <label class="check">
+          <input type="checkbox" checked={k.through} onchange={(e) => { setKind(f, "Through", { ...k, through: e.currentTarget.checked }, "thru"); end(); }} />
+          <span class="label">Through everything</span>
+        </label>
+        {#if !k.through}
+          <MmField label="Depth" value={k.depth} min={0.1} onInput={(v) => setKind(f, "Depth", { ...k, depth: v }, "depth")} onEnd={end} />
+        {/if}
+        <h3 class="label">Head</h3>
+        <div class="tabstrip choice sm" role="radiogroup" aria-label="Hole head">
+          {#each HEADS as h (h.id)}
+            <button type="button" role="radio" title={h.hint} aria-checked={k.head.type === h.id} onclick={() => k.head.type !== h.id && setHead(f, k, h.id)}>{h.label}</button>
+          {/each}
+        </div>
+        {#if k.head.type === "countersink"}
+          <MmField label="Head ⌀" value={k.head.diameter} min={0.1} onInput={(v) => setHeadNum(f, k, "diameter", v)} onEnd={end} />
+          {#if advanced}
+            <MmField label="Angle" unit="°" digits={0} value={k.head.angle} min={30} max={150} onInput={(v) => setHeadNum(f, k, "angle", v)} onEnd={end} />
+          {/if}
+        {:else if k.head.type === "counterbore"}
+          <MmField label="Head ⌀" value={k.head.diameter} min={0.1} onInput={(v) => setHeadNum(f, k, "diameter", v)} onEnd={end} />
+          <MmField label="Head depth" value={k.head.depth} min={0.1} onInput={(v) => setHeadNum(f, k, "depth", v)} onEnd={end} />
+        {:else if k.head.type === "nutTrap"}
+          <MmField label="Nut width" value={k.head.acrossFlats} min={0.1} onInput={(v) => setHeadNum(f, k, "acrossFlats", v)} onEnd={end} />
+          <MmField label="Nut depth" value={k.head.depth} min={0.1} onInput={(v) => setHeadNum(f, k, "depth", v)} onEnd={end} />
+        {/if}
+        <p class="muted small">Drills down from its position. Sizes include the {settings.value.fit} print fit (Settings).</p>
       {/if}
     </div>
 

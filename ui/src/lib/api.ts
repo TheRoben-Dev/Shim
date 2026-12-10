@@ -18,7 +18,14 @@ export type FeatureKind =
   | { type: "sphere"; radius: number; segments: number }
   | { type: "cone"; radiusBottom: number; radiusTop: number; height: number; segments: number }
   | { type: "wedge"; size: Vec3 }
-  | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number };
+  | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
+  | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number };
+
+export type HoleHead =
+  | { type: "plain" }
+  | { type: "countersink"; diameter: number; angle: number }
+  | { type: "counterbore"; diameter: number; depth: number }
+  | { type: "nutTrap"; acrossFlats: number; depth: number };
 
 export interface Transform {
   position: Vec3;
@@ -109,6 +116,8 @@ export interface AppSettings {
   showFps: boolean;
   autoUpdate: boolean;
   snapStep: number;
+  /** How snug holes and lids are made: tight, normal or loose. */
+  fit: "tight" | "normal" | "loose";
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -121,6 +130,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showFps: false,
   autoUpdate: true,
   snapStep: 1,
+  fit: "normal",
 };
 
 export type UpdateStatus =
