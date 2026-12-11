@@ -6,10 +6,10 @@
  * snapshots and is not tested as a model.
  */
 
-import { BoxGeometry, BufferGeometry, CylinderGeometry, Euler, Matrix4, SphereGeometry, Vector3 } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, ExtrudeGeometry, Matrix4, Shape, SphereGeometry, Vector2, Vector3 } from "three";
 import type { AppInfo, AppSettings, Document, DocState, Edit, Feature, FeatureKind } from "./api";
 import { DEFAULT_SETTINGS } from "./api";
-import { encodeMesh, perfMeshJs, type Part } from "./mesh";
+import { BODY, TOOL, encodeMesh, perfMeshJs, type Part } from "./mesh";
 
 let doc: Document = { format: 1, name: "Untitled", mode: "simple", features: [], nextId: 1 };
 let undo: { label: string; doc: Document; key: string | null }[] = [];
@@ -18,7 +18,8 @@ let open = false;
 let revision = 0;
 let settings: AppSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("shim-settings") ?? "{}") };
 
-const clone = <T>(v: T): T => structuredClone(v);
+// JSON, like the real IPC: UI state proxies cannot be structured-cloned.
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const state = (): DocState => ({
   doc: clone(doc),
   canUndo: undo.length > 0,
@@ -70,6 +71,9 @@ function applyOne(d: Document, e: Edit) {
     case "setSuppressed":
       find(d, e.id).suppressed = e.suppressed;
       break;
+    case "setPattern":
+      find(d, e.id).pattern = e.pattern;
+      break;
     case "reorder": {
       const f = find(d, e.id);
       d.features = d.features.filter((x) => x !== f);
@@ -93,17 +97,50 @@ function geometry(k: FeatureKind): BufferGeometry {
       return new CylinderGeometry(k.radius, k.radius, k.height, k.segments).rotateX(Math.PI / 2).translate(0, 0, k.height / 2);
     case "sphere":
       return new SphereGeometry(k.radius, k.segments, Math.max(2, k.segments >> 1));
+    case "cone":
+      return new CylinderGeometry(k.radiusTop, k.radiusBottom, k.height, k.segments).rotateX(Math.PI / 2).translate(0, 0, k.height / 2);
+    case "tube": {
+      const s = new Shape().absarc(0, 0, k.outerRadius, 0, Math.PI * 2, false);
+      s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
+      return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
+    }
+    case "mesh":
+      return new BoxGeometry(20, 20, 20).translate(0, 0, 10);
+    case "extrude": {
+      const s = new Shape(k.profile[0].map(([x, y]) => new Vector2(x, y)));
+      const d = Math.abs(k.distance);
+      return new ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, k.distance < 0 ? -d : 0);
+    }
+    case "template":
+      // Preview only: the real shapes come from the Rust core.
+      return new BoxGeometry(40, 40, 20).translate(20, 20, 10);
+    case "text": {
+      // Preview only: a slab the rough size of the text.
+      const w = k.size * 0.7 * Math.max(...k.text.split("\n").map((l) => l.length));
+      const x = k.align === "left" ? w / 2 : k.align === "right" ? -w / 2 : 0;
+      return new BoxGeometry(w, k.size, k.height).translate(x, k.size / 2, k.height / 2);
+    }
+    case "hole": {
+      // Preview only: the shaft as a cylinder hanging down from the origin.
+      const depth = k.through ? 40 : k.depth;
+      return new CylinderGeometry(k.diameter / 2, k.diameter / 2, depth, k.segments).rotateX(Math.PI / 2).translate(0, 0, -depth / 2);
+    }
+    case "wedge": {
+      const s = new Shape([new Vector2(0, 0), new Vector2(k.size[0], 0), new Vector2(k.size[0], k.size[2])]);
+      return new ExtrudeGeometry(s, { depth: k.size[1], bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, k.size[1], 0);
+    }
   }
 }
 
-function meshOf(f: Feature): Part {
+function meshOf(f: Feature, flags = BODY): Part {
   const g = geometry(f.kind).toNonIndexed();
   const r = f.transform.rotation.map((d) => (d * Math.PI) / 180);
   const m = new Matrix4().makeRotationFromEuler(new Euler(r[0], r[1], r[2], "XYZ"));
   m.setPosition(new Vector3(...f.transform.position));
   g.applyMatrix4(m);
   const positions = g.getAttribute("position").array as Float32Array;
-  return { id: f.id, triangles: positions.length / 9, positions, normals: g.getAttribute("normal").array as Float32Array };
+  const triangles = positions.length / 9;
+  return { id: f.id, flags, triangles, positions, normals: g.getAttribute("normal").array as Float32Array, features: new Uint32Array(triangles).fill(f.id) };
 }
 
 const info: AppInfo = {
@@ -181,8 +218,36 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
       redo = [];
       revision++;
       return r(state());
+    case "doc_checks":
+      return r([{ level: "info", title: "Print checks need the desktop app", detail: "This is the browser preview.", feature: null }]);
+    case "slicers":
+      return r([]);
+    case "doc_path":
+      return r(null);
+    case "opened_at_start":
+      return r(false);
+    case "doc_import":
+    case "doc_save":
+    case "doc_open":
+    case "doc_export":
+    case "send_to_slicer":
+      throw new Error("Files need the desktop app (this is the browser preview).");
+    case "doc_face_at":
+      // Push/pull needs the real kernel.
+      return r(null);
+    case "doc_feature_bounds": {
+      const f = doc.features.find((x) => x.id === args.id);
+      if (!f) return r(null);
+      const g = new BufferGeometry();
+      const p = meshOf(f);
+      g.setAttribute("position", new BufferAttribute(p.positions, 3));
+      g.computeBoundingBox();
+      const b = g.boundingBox!;
+      return r([b.min.toArray(), b.max.toArray()]);
+    }
     case "doc_mesh":
-      return r(encodeMesh(doc.features.filter((f) => !f.suppressed).map(meshOf)));
+      // No booleans here: every visible feature is drawn, cuts also as ghosts.
+      return r(encodeMesh(doc.features.filter((f) => !f.suppressed).flatMap((f) => (f.op === "cut" || f.op === "intersect" ? [meshOf(f, TOOL)] : [meshOf(f)]))));
     case "perf_mesh":
       return r(encodeMesh([perfMeshJs(args.triangles as number)]));
     case "perf_autorun":

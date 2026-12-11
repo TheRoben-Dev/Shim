@@ -12,15 +12,58 @@ export type Op = "join" | "cut" | "intersect" | "new";
 export type RenderMode = "auto" | "gpu" | "compat" | "software";
 export type Vec3 = [number, number, number];
 
+import type { TemplatePart } from "./templates";
+
 export type FeatureKind =
   | { type: "box"; size: Vec3 }
   | { type: "cylinder"; radius: number; height: number; segments: number }
-  | { type: "sphere"; radius: number; segments: number };
+  | { type: "sphere"; radius: number; segments: number }
+  | { type: "cone"; radiusBottom: number; radiusTop: number; height: number; segments: number }
+  | { type: "wedge"; size: Vec3 }
+  | { type: "tube"; outerRadius: number; innerRadius: number; height: number; segments: number }
+  | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
+  | { type: "template"; part: TemplatePart }
+  | { type: "mesh"; source: string; vertices: string; triangles: string; scale: number }
+  | { type: "extrude"; profile: [number, number][][]; distance: number }
+  | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
+
+export interface Opened {
+  state: DocState;
+  path: string;
+}
+
+export type Slicer = "bambu" | "orca";
+
+export interface PrintCheck {
+  level: "ok" | "info" | "warn" | "error";
+  title: string;
+  detail: string;
+  feature: number | null;
+}
+
+/** A flat face picked for push/pull. */
+export interface Face {
+  position: Vec3;
+  rotation: Vec3;
+  normal: Vec3;
+  profile: [number, number][][];
+}
+
+export type HoleHead =
+  | { type: "plain" }
+  | { type: "countersink"; diameter: number; angle: number }
+  | { type: "counterbore"; diameter: number; depth: number }
+  | { type: "nutTrap"; acrossFlats: number; depth: number };
 
 export interface Transform {
   position: Vec3;
   rotation: Vec3;
+  mirror?: [boolean, boolean, boolean];
 }
+
+export type Pattern =
+  | { type: "linear"; count: number; spacing: Vec3 }
+  | { type: "circular"; count: number; center: [number, number]; angle: number };
 
 export interface Feature {
   id: number;
@@ -28,6 +71,7 @@ export interface Feature {
   op: Op;
   suppressed: boolean;
   transform: Transform;
+  pattern?: Pattern | null;
   kind: FeatureKind;
 }
 
@@ -47,6 +91,7 @@ export type Edit =
   | { type: "rename"; id: number; name: string }
   | { type: "setOp"; id: number; op: Op }
   | { type: "setSuppressed"; id: number; suppressed: boolean }
+  | { type: "setPattern"; id: number; pattern: Pattern | null }
   | { type: "reorder"; id: number; index: number }
   | { type: "setMode"; mode: Mode }
   | { type: "setName"; name: string };
@@ -98,6 +143,9 @@ export interface AppSettings {
   antialias: boolean;
   showFps: boolean;
   autoUpdate: boolean;
+  snapStep: number;
+  /** How snug holes and lids are made: tight, normal or loose. */
+  fit: "tight" | "normal" | "loose";
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -109,6 +157,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   antialias: true,
   showFps: false,
   autoUpdate: true,
+  snapStep: 1,
+  fit: "normal",
 };
 
 export type UpdateStatus =
@@ -149,8 +199,19 @@ export const api = {
   docUndo: () => call<DocState>("doc_undo"),
   docRedo: () => call<DocState>("doc_redo"),
   docNew: (mode?: Mode) => call<DocState>("doc_new", { mode: mode ?? null }),
-  /** `SHM1` bytes; decode with `decodeMesh`. */
+  /** `SHM2` bytes; decode with `decodeMesh`. */
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
+  docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
+  docFaceAt: (body: number, tri: number) => call<Face | null>("doc_face_at", { body, tri }),
+  docChecks: () => call<PrintCheck[]>("doc_checks"),
+  docSave: (path: string) => call<Opened>("doc_save", { path }),
+  docOpen: (path: string) => call<Opened>("doc_open", { path }),
+  docImport: (path: string) => call<DocState>("doc_import", { path }),
+  docPath: () => call<string | null>("doc_path"),
+  openedAtStart: () => call<boolean>("opened_at_start"),
+  docExport: (path: string, format: "stl" | "3mf") => call<void>("doc_export", { path, format }),
+  slicers: () => call<Slicer[]>("slicers"),
+  sendToSlicer: (slicer: Slicer) => call<string>("send_to_slicer", { slicer }),
 
   updateCheck: () => call<UpdateStatus>("update_check"),
   updateInstall: () => call<InstallResult>("update_install"),

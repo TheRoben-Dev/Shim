@@ -2,12 +2,16 @@
 //! geometry the viewport draws. No Tauri here, so all of it is testable with
 //! `cargo test -p shim-core` on any machine.
 
+pub mod checks;
 pub mod document;
 pub mod eval;
 pub mod history;
+pub mod io;
 pub mod mesh;
+pub mod templates;
+pub mod text;
 
-pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, Mode, Op, Transform};
+pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, HoleHead, Mode, Op, Pattern, Transform};
 pub use history::{DocState, Session};
 
 #[derive(Debug, thiserror::Error, PartialEq)]

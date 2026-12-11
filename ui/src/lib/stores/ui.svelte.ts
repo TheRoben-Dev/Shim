@@ -8,6 +8,8 @@ class UiStore {
   view = $state<View>("model");
   info = $state<AppInfo | null>(null);
   fps = $state<number | null>(null);
+  /** Viewport push/pull mode (P). */
+  pushMode = $state(false);
   viewport: Viewport | null = null;
 }
 

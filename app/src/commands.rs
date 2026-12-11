@@ -137,7 +137,7 @@ pub fn app_exit(app: tauri::AppHandle, code: i32) {
     app.exit(code);
 }
 
-fn session<'a>(state: &'a State<'_, AppState>) -> std::sync::MutexGuard<'a, Session> {
+pub(crate) fn session<'a>(state: &'a State<'_, AppState>) -> std::sync::MutexGuard<'a, Session> {
     // A panic while holding the lock can't leave a half-applied edit
     // (Session::apply rolls back), so a poisoned lock is still consistent.
     state.session.lock().unwrap_or_else(|e| e.into_inner())
@@ -192,14 +192,56 @@ pub fn doc_new(state: State<'_, AppState>, mode: Option<shim_core::Mode>) -> Doc
         doc.mode = m;
     }
     *s = Session::new(doc);
+    *state.path.lock().unwrap_or_else(|e| e.into_inner()) = None;
     s.state()
 }
 
-/// The evaluated part, in the `SHM1` layout (see `shim_core::mesh::encode`).
+/// The evaluated part, in the `SHM2` layout (see `shim_core::mesh::encode`):
+/// bodies first (flags 0, id = body index), then cut/intersect tools
+/// (flags 1, id = feature).
 #[tauri::command]
-pub fn doc_mesh(state: State<'_, AppState>) -> Response {
+pub async fn doc_mesh(state: State<'_, AppState>) -> Result<Response, String> {
     let doc = session(&state).doc.clone();
-    let parts = shim_core::eval::evaluate(&doc);
-    let refs: Vec<_> = parts.iter().map(|(id, m)| (*id, m)).collect();
-    Response::new(shim_core::mesh::encode(&refs))
+    // Booleans can take a moment on big parts: keep them off the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        use shim_core::mesh::{encode, Part};
+        let ev = shim_core::eval::evaluate(&doc);
+        let mut parts: Vec<Part> = ev
+            .bodies
+            .iter()
+            .enumerate()
+            .map(|(i, b)| Part { id: i as u32, flags: 0, mesh: &b.mesh, features: &b.features })
+            .collect();
+        parts.extend(ev.tools.iter().map(|(id, m)| Part { id: *id, flags: 1, mesh: m, features: &[] }));
+        Response::new(encode(&parts))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Print checks for the current part.
+#[tauri::command]
+pub async fn doc_checks(state: State<'_, AppState>) -> Result<Vec<shim_core::checks::Check>, String> {
+    let doc = session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || shim_core::checks::run(&doc)).await.map_err(|e| e.to_string())
+}
+
+/// The flat face under a clicked triangle of a body, for push/pull.
+#[tauri::command]
+pub async fn doc_face_at(
+    state: State<'_, AppState>,
+    body: usize,
+    tri: usize,
+) -> Result<Option<shim_core::eval::Face>, String> {
+    let doc = session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || shim_core::eval::face_at(&doc, body, tri))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Where a feature sits (min, max corners, mm), for place/center on plate.
+#[tauri::command]
+pub fn doc_feature_bounds(state: State<'_, AppState>, id: u32) -> Option<[[f64; 3]; 2]> {
+    let doc = session(&state).doc.clone();
+    shim_core::eval::feature_bounds(&doc, id).map(|(lo, hi)| [lo, hi])
 }

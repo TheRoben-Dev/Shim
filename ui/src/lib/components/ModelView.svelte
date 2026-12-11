@@ -15,6 +15,8 @@
     if (!canvas || !settings.loaded) return;
     const v = new Viewport(canvas, { antialias: aa, pixelRatio: settings.value.pixelRatio });
     v.onPick((id) => (docStore.selected = id));
+    v.onPush((p) => docStore.pushPull(p.phase, p.body, p.tri, p.distance, p.free ? 0 : settings.value.snapStep));
+    v.onDrag((d) => docStore.dragMove(d.id, d.dx, d.dy, d.free ? 0 : settings.value.snapStep, d.done));
     vp = v;
     ui.viewport = v;
     return () => {
@@ -26,6 +28,10 @@
 
   $effect(() => {
     vp?.setPixelRatio(settings.value.pixelRatio);
+  });
+
+  $effect(() => {
+    if (vp) vp.pushMode = ui.pushMode;
   });
 
   $effect(() => {
@@ -71,6 +77,14 @@
 <div class="model">
   <canvas bind:this={canvas}></canvas>
   <div class="overlay">
+    <button
+      type="button"
+      class="btn ghost tiny"
+      class:on={ui.pushMode}
+      aria-pressed={ui.pushMode}
+      title="Push/pull (P): drag a flat face to move it in or out"
+      onclick={() => (ui.pushMode = !ui.pushMode)}>PUSH/PULL</button
+    >
     <button type="button" class="btn ghost tiny" title="Frame everything (F)" onclick={() => vp?.frameAll()}>FIT</button>
   </div>
   {#if docStore.error}

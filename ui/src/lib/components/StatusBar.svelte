@@ -24,6 +24,9 @@
     align-items: center;
     gap: var(--sp-7);
     height: var(--strip-h);
+    flex: 0 0 auto;
+    overflow: hidden;
+    white-space: nowrap;
     padding: 0 var(--sp-6);
     border-top: 1px solid var(--line);
     background: var(--bg-1);

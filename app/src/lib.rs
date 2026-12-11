@@ -2,6 +2,7 @@
 //! and the document live in `shim-core`; this crate only wires them up.
 
 mod commands;
+mod files;
 mod perf;
 mod platform;
 mod settings;
@@ -16,7 +17,7 @@ pub const IDENTIFIER: &str = "dev.shim.Shim";
 
 pub const HELP: &str = "Shim: CAD for the small things you print
 
-Usage: shim [options]
+Usage: shim [options] [part.3mf | mesh.stl]
 
   --perf-test           Run the viewport performance test, write a report and quit
   --tris <n>            Triangles in the test part (default 200000)
@@ -37,6 +38,8 @@ pub struct Args {
     pub help: bool,
     pub perf: Option<perf::PerfConfig>,
     pub render: Option<RenderMode>,
+    /// A .3mf (Shim document) or .stl to open at start.
+    pub open: Option<String>,
 }
 
 impl Args {
@@ -60,6 +63,7 @@ impl Args {
                 "--seconds" => perf.seconds = value().and_then(|v| v.parse().ok()).unwrap_or(perf.seconds),
                 "--out" => perf.out_dir = value(),
                 "--render" => out.render = value().and_then(|v| RenderMode::parse(&v)),
+                k if !k.starts_with('-') && out.open.is_none() => out.open = Some(a.clone()),
                 _ => {}
             }
         }
@@ -74,6 +78,10 @@ impl Args {
 
 pub struct AppState {
     pub session: Mutex<shim_core::Session>,
+    /// The file the document came from or was last saved to.
+    pub path: Mutex<Option<std::path::PathBuf>>,
+    /// A file named on the command line was loaded: the UI keeps it instead of starting fresh.
+    pub opened_at_start: bool,
     pub perf: Option<perf::PerfConfig>,
 }
 
@@ -82,7 +90,8 @@ pub fn run(args: Args) {
 
     tauri::Builder::default()
         .manage(update::Updater::default())
-        .manage(AppState { session: Mutex::new(shim_core::Session::default()), perf: args.perf })
+        .manage(files::start_state(args.open.as_deref(), args.perf))
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::app_exit,
@@ -96,6 +105,17 @@ pub fn run(args: Args) {
             commands::doc_redo,
             commands::doc_new,
             commands::doc_mesh,
+            commands::doc_feature_bounds,
+            commands::doc_face_at,
+            commands::doc_checks,
+            files::doc_save,
+            files::doc_open,
+            files::doc_import,
+            files::doc_path,
+            files::opened_at_start,
+            files::doc_export,
+            files::slicers,
+            files::send_to_slicer,
             perf::perf_mesh,
             perf::perf_autorun,
             perf::perf_report_save,
@@ -123,6 +143,7 @@ mod tests {
         assert_eq!((p.triangles, p.seconds, p.out_dir.as_deref()), (1_000_000, 5, Some("/tmp/r")));
         assert_eq!(a.render, Some(RenderMode::Compat));
         assert!(parse("--tris 5").perf.is_none(), "options alone don't start the test");
+        assert_eq!(parse("--render gpu part.3mf").open.as_deref(), Some("part.3mf"));
         assert_eq!(parse("--perf-test --tris 5").perf.unwrap().triangles, 1_000, "clamped");
     }
 }

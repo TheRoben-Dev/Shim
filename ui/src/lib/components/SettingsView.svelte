@@ -1,7 +1,8 @@
 <script lang="ts">
   import Panel from "./Panel.svelte";
   import LinuxRendering from "./LinuxRendering.svelte";
-  import { settings, UI_SCALE_STEPS, PIXEL_RATIO_STEPS } from "../stores/settings.svelte";
+  import { settings, UI_SCALE_STEPS, PIXEL_RATIO_STEPS, SNAP_STEPS } from "../stores/settings.svelte";
+  import { FITS } from "../holes";
   import { ui } from "../stores/ui.svelte";
   import { updates } from "../stores/updates.svelte";
   import { THEMES, THEME_IDS } from "../theme/themes";
@@ -49,6 +50,24 @@
             {/each}
           </div>
         </div>
+        <div class="row">
+          <span class="label">Drag snap</span>
+          <div class="tabstrip sm" role="radiogroup" aria-label="Drag snap step">
+            {#each SNAP_STEPS as v (v)}
+              <button type="button" role="radio" aria-checked={s.snapStep === v} onclick={() => void settings.update({ snapStep: v })}>{v === 0 ? "OFF" : `${v} MM`}</button>
+            {/each}
+          </div>
+        </div>
+        <p class="muted small">Drag a selected part to slide it across the plate. Hold Shift for no snapping.</p>
+        <div class="row">
+          <span class="label">Print fit</span>
+          <div class="tabstrip sm" role="radiogroup" aria-label="Print fit">
+            {#each FITS as fit (fit.id)}
+              <button type="button" role="radio" title={fit.hint} aria-checked={s.fit === fit.id} onclick={() => void settings.update({ fit: fit.id })}>{fit.label}</button>
+            {/each}
+          </div>
+        </div>
+        <p class="muted small">How much room screw holes and lids get. Print a test piece and change it if parts are too tight or too loose.</p>
       </div>
     </Panel>
 

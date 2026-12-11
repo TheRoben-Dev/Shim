@@ -3,6 +3,23 @@
   import { docStore } from "../stores/doc.svelte";
   import type { Feature, FeatureKind } from "../api";
   import { BED } from "../viewport/viewport";
+  import { settings } from "../stores/settings.svelte";
+  import { HARDWARE, HARDWARE_GROUPS, SCREWS, holeFor } from "../holes";
+  import { TEMPLATES, specOf, templateKind } from "../templates";
+
+  async function addTemplate(e: Event & { currentTarget: HTMLSelectElement }) {
+    const t = TEMPLATES.find((x) => x.name === e.currentTarget.value);
+    e.currentTarget.value = "";
+    if (!t) return;
+    await docStore.add(templateKind(t, settings.value.fit), [0, 0, 0]);
+    if (docStore.selected !== null) await docStore.arrange(docStore.selected, "center");
+  }
+
+  function addHardware(e: Event & { currentTarget: HTMLSelectElement }) {
+    const h = HARDWARE.find((x) => x.name === e.currentTarget.value);
+    e.currentTarget.value = "";
+    if (h) void docStore.addHole(h.kind(settings.value.fit), h.name);
+  }
 
   const cx = BED.x / 2;
   const cy = BED.y / 2;
@@ -10,6 +27,10 @@
     { label: "Box", kind: { type: "box", size: [20, 20, 20] }, at: [cx - 10, cy - 10, 0] },
     { label: "Cylinder", kind: { type: "cylinder", radius: 10, height: 20, segments: 64 }, at: [cx, cy, 0] },
     { label: "Sphere", kind: { type: "sphere", radius: 10, segments: 48 }, at: [cx, cy, 10] },
+    { label: "Cone", kind: { type: "cone", radiusBottom: 10, radiusTop: 0, height: 20, segments: 64 }, at: [cx, cy, 0] },
+    { label: "Wedge", kind: { type: "wedge", size: [20, 20, 10] }, at: [cx - 10, cy - 10, 0] },
+    { label: "Text", kind: { type: "text", text: "Shim", size: 10, height: 2, font: "sans", align: "center" }, at: [cx, cy, 0] },
+    { label: "Tube", kind: { type: "tube", outerRadius: 10, innerRadius: 6, height: 20, segments: 64 }, at: [cx, cy, 0] },
   ];
 
   const features = $derived(docStore.doc?.features ?? []);
@@ -25,6 +46,22 @@
         return `⌀ ${+(k.radius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
       case "sphere":
         return `⌀ ${+(k.radius * 2).toFixed(2)}`;
+      case "cone":
+        return `⌀ ${+(k.radiusBottom * 2).toFixed(2)} → ${+(k.radiusTop * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "wedge":
+        return k.size.map((v) => +v.toFixed(2)).join(" × ");
+      case "tube":
+        return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
+      case "mesh":
+        return `${k.source}${k.scale !== 1 ? ` · ${+(k.scale * 100).toFixed(1)} %` : ""}`;
+      case "extrude":
+        return `${k.distance < 0 ? "in" : "out"} ${+Math.abs(k.distance).toFixed(2)} mm`;
+      case "template":
+        return f.name === specOf(k.part).label ? "template" : specOf(k.part).label;
+      case "text":
+        return `“${k.text.split("\n")[0]}” ${+k.size.toFixed(2)} mm`;
+      case "hole":
+        return `⌀ ${+k.diameter.toFixed(2)} ${k.through ? "through" : `× ${+k.depth.toFixed(2)}`}${k.head.type === "plain" ? "" : ` · ${k.head.type === "nutTrap" ? "nut" : k.head.type}`}`;
     }
   }
 
@@ -44,6 +81,30 @@
     {#each PRIMITIVES as p (p.label)}
       <button type="button" class="btn ghost tiny" onclick={() => void docStore.add(p.kind, p.at)}>+ {p.label}</button>
     {/each}
+    <button
+      type="button"
+      class="btn ghost tiny"
+      title="Screw hole on top of the selected part (M3 by default)"
+      onclick={() => void docStore.addHole(holeFor(SCREWS[2], "plain", settings.value.fit))}>+ Hole</button
+    >
+    <select class="input tiny template" aria-label="Add a template part" onchange={addTemplate}>
+      <option value="">+ Template…</option>
+      {#each TEMPLATES as t (t.name)}
+        <option value={t.name} title={t.hint}>{t.label}</option>
+      {/each}
+    </select>
+    {#if advanced}
+      <select class="input tiny hardware" aria-label="Add a pocket for hardware" title="Pocket for an insert, magnet, bearing or nut, on top of the selected part" onchange={addHardware}>
+        <option value="">+ Hardware…</option>
+        {#each HARDWARE_GROUPS as g (g)}
+          <optgroup label={g}>
+            {#each HARDWARE.filter((h) => h.group === g) as h (h.name)}
+              <option value={h.name}>{h.name}</option>
+            {/each}
+          </optgroup>
+        {/each}
+      </select>
+    {/if}
   </div>
   {#if features.length === 0}
     <p class="muted small empty">Add a primitive to start. Templates arrive in week 3.</p>
@@ -68,7 +129,7 @@
             {:else}
               <span class="name cell-clip">{f.name}</span>
             {/if}
-            <span class="meta cell-clip">{summary(f)}{#if advanced && f.op !== "join"} · {f.op}{/if}</span>
+            <span class="meta cell-clip">{#if f.op === "cut"}<span class="hole">hole</span> · {:else if f.op !== "join"}{f.op} · {/if}{summary(f)}</span>
           </button>
           <span class="tools">
             {#if advanced}
@@ -153,6 +214,9 @@
   .meta {
     color: var(--text-1);
     font-size: var(--fs-xs);
+  }
+  .hole {
+    color: var(--magenta);
   }
   .tools {
     display: flex;
