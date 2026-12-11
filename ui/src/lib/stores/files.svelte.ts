@@ -2,6 +2,7 @@
  * Open, save, export and send to slicer, with the desktop's native file dialogs.
  */
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorText, inApp, type Slicer } from "../api";
 import { docStore } from "./doc.svelte";
 import { settings } from "./settings.svelte";
@@ -17,6 +18,18 @@ class Files {
 
   async init() {
     if (!inApp) return;
+    const win = getCurrentWindow();
+    // Ask before closing over unsaved work.
+    void win.onCloseRequested(async (e) => {
+      if (docStore.state?.dirty && !(await this.#canDiscard())) e.preventDefault();
+    });
+    // Window title: document name, with a dot while unsaved.
+    $effect.root(() => {
+      $effect(() => {
+        const name = docStore.doc?.name ?? "Untitled";
+        void win.setTitle(`${docStore.state?.dirty ? "• " : ""}${name} — Shim`);
+      });
+    });
     this.path = await api.docPath();
     this.slicers = await api.slicers().catch(() => []);
   }

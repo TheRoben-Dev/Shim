@@ -107,7 +107,7 @@
     {/if}
   </div>
   {#if features.length === 0}
-    <p class="muted small empty">Add a primitive to start. Templates arrive in week 3.</p>
+    <p class="muted small empty">Add a shape or pick a template to start.</p>
   {:else}
     <ol class="list">
       {#each features as f, i (f.id)}

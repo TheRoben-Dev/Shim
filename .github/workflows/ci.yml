@@ -32,7 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: v
-        run: echo "version=0.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        # major.minor from package.json, patch = CI run (0.2.x is the MVP line).
+        run: echo "version=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").${{ github.run_number }}" >> "$GITHUB_OUTPUT"
       - name: Install Linux build deps
         run: |
           sudo rm -f /var/lib/man-db/auto-update

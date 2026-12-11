@@ -240,3 +240,23 @@ code {
   background: var(--bg-2);
   padding: 0 4px;
 }
+
+/* WebKitGTK draws native GTK combo boxes (grey, light) unless told not to. */
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 22px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-1) 50%),
+    linear-gradient(135deg, var(--text-1) 50%, transparent 50%);
+  background-position:
+    calc(100% - 12px) 50%,
+    calc(100% - 7px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select.input option,
+select.input optgroup {
+  background: var(--bg-1);
+  color: var(--text-0);
+}
