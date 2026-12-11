@@ -253,7 +253,7 @@
           <MmField label="Nut width" value={k.head.acrossFlats} min={0.1} onInput={(v) => setHeadNum(f, k, "acrossFlats", v)} onEnd={end} />
           <MmField label="Nut depth" value={k.head.depth} min={0.1} onInput={(v) => setHeadNum(f, k, "depth", v)} onEnd={end} />
         {/if}
-        <p class="muted small">Drills down from its position. Sizes include the {settings.value.fit} print fit (Settings).</p>
+        <p class="muted small">Drills down from its position. Screw presets include the {settings.value.fit} print fit (Settings); insert pockets are sized to melt in.</p>
       {/if}
     </div>
 
