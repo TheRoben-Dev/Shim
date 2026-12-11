@@ -141,6 +141,8 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .user_agent(concat!("Shim/", env!("CARGO_PKG_VERSION"), " (self-update)"))
+        // The system's trust store, so networks with their own CA (and proxies) work.
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .build()
         .into()
 }

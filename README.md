@@ -2,7 +2,7 @@
 
 CAD for the small things you print. An offline desktop modeller for boxes, brackets, spacers and clips: Tinkercad's ease, real millimetre precision, and a tool that knows your printer. Linux and macOS first, Windows after. MIT licence.
 
-**Status: MVP in progress (weeks 1–5 of 9 done).** What's in:
+**Status: MVP (0.2.x).** What's in:
 
 - Shapes: box, cylinder, sphere, cone, wedge, tube, text (raised or engraved).
 - Booleans (Manifold): join, hole, intersect, new body. Patterns (linear, circular), mirror, place on plate, center.
