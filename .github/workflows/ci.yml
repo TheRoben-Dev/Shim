@@ -166,7 +166,12 @@ jobs:
 
               curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install.sh | bash
 
-          macOS (Apple silicon): open the .dmg and drag Shim to Applications. The app is not notarized by Apple, so the first launch is blocked: click Done, then System Settings → Privacy & Security → Open Anyway.
+          macOS (Apple silicon): open the .dmg, drag Shim to Applications, then run this once (the app is not notarized by Apple, so macOS blocks a downloaded copy):
+
+              xattr -dr com.apple.quarantine /Applications/Shim.app
+              open /Applications/Shim.app
+
+          Or without Terminal: try to open it, click Done, then System Settings → Privacy & Security → Open Anyway.
           NOTES
           for i in 1 2 3; do
             gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break

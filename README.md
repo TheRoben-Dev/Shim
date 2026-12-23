@@ -20,7 +20,16 @@ Linux (x86_64, uses your system WebKitGTK 4.1):
 curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/main/scripts/install.sh | bash
 ```
 
-macOS (Apple silicon): the `.dmg` from the [latest release](https://github.com/TheRoben-Dev/Shim/releases/latest). Drag Shim to Applications and open it. The app is signed ad hoc but not notarized by Apple, so macOS blocks the first launch: click Done, then System Settings → Privacy & Security → **Open Anyway**. (On macOS 14 and older, right-click → Open also works.)
+macOS (Apple silicon): open the `.dmg` from the [latest release](https://github.com/TheRoben-Dev/Shim/releases/latest) and drag Shim to Applications. The app is signed ad hoc but not notarized by Apple, so macOS blocks the first launch of a downloaded copy. Clear the download flag, then open it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Shim.app
+open /Applications/Shim.app
+```
+
+Without Terminal: try to open Shim, click Done, then System Settings → Privacy & Security → **Open Anyway**.
+
+If macOS says Shim "is damaged", the copy is 0.2.20 or older, which wasn't signed properly. Download the latest release, or run `codesign --force --deep --sign - /Applications/Shim.app` between the two commands above.
 
 Every push to `main` publishes a release `v0.1.N`. Installed copies check GitHub on start and every 30 minutes, install the new build in place and offer a restart (Settings → Updates to turn that off). Source builds and package-manager installs don't update themselves.
 
