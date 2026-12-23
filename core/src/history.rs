@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::document::{Document, Edit, Feature, FeatureId, FeatureKind, Op, Transform};
 use crate::poly::Poly;
-use crate::reshape::{reshape, ShapeOp};
+use crate::reshape::{follow, reshape, ShapeOp};
 use crate::{Error, Result};
 
 /// Steps kept. Edits are small (a feature at most), so this is cheap.
@@ -38,8 +38,8 @@ pub struct Session {
     /// `seq` of the state last saved (0 = the state the session started in).
     saved_seq: u64,
     revision: u64,
-    /// The direct edit being dragged: its merge key and the feature as it was before.
-    gesture: Option<(String, Feature)>,
+    /// The direct edit being dragged: its merge key and the features as they were before.
+    gesture: Option<(String, Vec<Feature>)>,
 }
 
 /// What the UI needs after every change.
@@ -148,15 +148,24 @@ impl Session {
     }
 
     /// Edits a feature's faces, edges or corners. Calls that share a merge key are one drag: each
-    /// starts again from the feature as it was when the drag began, so `op` is always the total.
+    /// starts again from the document as it was when the drag began, so `op` is always the total.
+    /// Holes and text on the feature's surface go with it.
     pub fn reshape(&mut self, label: &str, id: FeatureId, op: &ShapeOp, merge_key: Option<&str>) -> Result<()> {
-        let base = match (&self.gesture, merge_key) {
-            (Some((key, f)), Some(k)) if self.open && key == k && f.id == id => f.clone(),
-            _ => self.doc.feature(id).cloned().ok_or(Error::NoFeature(id))?,
+        let start = match (&self.gesture, merge_key) {
+            (Some((key, all)), Some(k)) if self.open && key == k => all.clone(),
+            _ => self.doc.features.clone(),
         };
-        let (kind, transform) = reshape(&base, op)?;
-        self.apply(label, vec![Edit::Convert { id, kind }, Edit::SetTransform { id, transform }], merge_key)?;
-        self.gesture = merge_key.map(|k| (k.to_string(), base));
+        let base = start.iter().find(|f| f.id == id).ok_or(Error::NoFeature(id))?;
+        let (kind, transform) = reshape(base, op)?;
+        let mut edits = vec![Edit::Convert { id, kind: kind.clone() }, Edit::SetTransform { id, transform }];
+        if matches!(base.op, Op::Join | Op::New) {
+            let after = Feature { kind, transform, ..base.clone() };
+            edits.extend(
+                start.iter().filter_map(|f| Some(Edit::SetTransform { id: f.id, transform: follow(f, base, &after)? })),
+            );
+        }
+        self.apply(label, edits, merge_key)?;
+        self.gesture = merge_key.map(|k| (k.to_string(), start));
         Ok(())
     }
 
@@ -444,6 +453,43 @@ mod tests {
         assert_eq!(s.doc, before);
         s.redo();
         assert_eq!(z(&s), 13.0);
+    }
+
+    #[test]
+    fn holes_follow_the_surface_they_were_drilled_in() {
+        let mut s = Session::default();
+        s.apply("Add box", vec![add_box()], None).unwrap();
+        let (_, hi) = crate::eval::feature_bounds(&s.doc, s.doc.features[0].id).unwrap();
+        let id = s.doc.features[0].id;
+        let hole = |z: f64| Edit::Add {
+            kind: FeatureKind::Hole {
+                diameter: 2.0,
+                depth: 2.0,
+                through: false,
+                head: crate::document::HoleHead::Plain,
+                segments: 24,
+            },
+            name: None,
+            op: Op::Cut,
+            transform: Transform { position: [hi[0] / 2.0, hi[1] / 2.0, z], ..Default::default() },
+            index: None,
+        };
+        // One in the top face, one that starts inside the box and has nothing to follow.
+        s.apply("Add holes", vec![hole(hi[2]), hole(hi[2] / 2.0)], None).unwrap();
+        let before = s.doc.clone();
+        let z = |s: &Session, i: usize| s.doc.features[i].transform.position[2];
+        let top = crate::reshape::topology(&s.doc.features[0]).unwrap();
+        let top = top.faces.iter().position(|f| f.normal[2] > 0.9).unwrap();
+        for d in [2.0, 9.0, 4.0] {
+            let op = ShapeOp::Offset { faces: vec![top], distance: d };
+            s.reshape("Move face", id, &op, Some("g")).unwrap();
+            assert!((z(&s, 1) - hi[2] - d).abs() < 1e-6);
+            assert!((z(&s, 2) - hi[2] / 2.0).abs() < 1e-9);
+        }
+        s.undo();
+        assert_eq!(s.doc, before);
+        s.redo();
+        assert!((z(&s, 1) - hi[2] - 4.0).abs() < 1e-6);
     }
 
     #[test]

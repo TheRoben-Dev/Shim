@@ -32,6 +32,7 @@ Every tool works the same way: pick the tool, then drag the thing you want to ch
 - `Delete` removes the picked edges or corners and closes the gap.
 - **Subtract** cuts the selected shape out of what it overlaps, **Duplicate** (`Shift+D`) copies it, **Merge all** joins everything into one editable shape.
 - A box stays a box while its numbers can describe it: dragging its side changes the width. Once an edge or corner moves on its own it becomes an edited shape, with no width/depth/height fields. Undo brings them back.
+- Holes and text stay on the surface they were placed on when you move or tilt it.
 - Templates, text and imported meshes follow their own settings; press **MAKE EDITABLE** to work on their faces.
 - View: drag empty space or the middle button to orbit, right-drag to pan, wheel to zoom, `F` to frame, `Alt`-drag to orbit over a shape.
 

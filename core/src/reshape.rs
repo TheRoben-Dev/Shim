@@ -247,6 +247,80 @@ pub fn topology(f: &Feature) -> Option<Topology> {
     Some(Topology { id: f.id, verts, soft, edges, faces, locked: locked(&f.kind) })
 }
 
+/// Where the line through `at` along `out` leaves the feature: distances from `at`, outermost
+/// first, with the surface's direction there.
+fn exits(f: &Feature, at: V3, out: V3) -> Vec<(f64, V3)> {
+    let Ok(p) = poly_of(&f.kind) else { return Vec::new() };
+    let frame = Frame::new(&f.transform);
+    let verts: Vec<V3> = p.verts.iter().map(|v| sub(frame.out(*v), at)).collect();
+    let mut found: Vec<(f64, V3)> = Vec::new();
+    for face in 0..p.faces.len() {
+        let n = frame.dir_out(p.normal(face));
+        let facing = dot(n, out);
+        if facing < 1e-6 {
+            continue;
+        }
+        for t in p.face_triangles(face).unwrap_or_default() {
+            let [a, b, c] = t.map(|i| verts[i as usize]);
+            let hit = mul(out, dot(n, a) / facing);
+            let inside = |u: V3, v: V3| dot(cross(sub(v, u), sub(hit, u)), n);
+            let sides = [inside(a, b), inside(b, c), inside(c, a)];
+            if sides.iter().all(|s| *s >= -1e-9) || sides.iter().all(|s| *s <= 1e-9) {
+                found.push((dot(hit, out), n));
+                break;
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-6);
+    found
+}
+
+/// The rotation `deg` followed by the shortest turn from `from` to `to` (unit, not opposite).
+fn turned(deg: V3, from: V3, to: V3) -> V3 {
+    let (axis, c) = (cross(from, to), dot(from, to));
+    let turn = |v: V3| add(add(mul(v, c), cross(axis, v)), mul(axis, dot(axis, v) / (1.0 + c)));
+    let m = rotation(deg);
+    let col = [0, 1, 2].map(|i| turn([m[0][i], m[1][i], m[2][i]]));
+    let ry = (-col[0][2]).clamp(-1.0, 1.0).asin();
+    // Straight up or down, X and Z turn about the same line: give it all to Z.
+    let (rx, rz) = if ry.cos() < 1e-6 {
+        (0.0, (-col[1][0]).atan2(col[1][1]))
+    } else {
+        (col[1][2].atan2(col[2][2]), col[0][1].atan2(col[0][0]))
+    };
+    [rx, ry, rz].map(f64::to_degrees)
+}
+
+/// Holes and lettering sit on a surface. When an edit turns `before` into `after`, `item` follows
+/// the surface it was on. None if it wasn't on this feature.
+pub(crate) fn follow(item: &Feature, before: &Feature, after: &Feature) -> Option<Transform> {
+    // How far below the surface the item's origin may be: engraved letters start inside.
+    let depth = match item.kind {
+        FeatureKind::Hole { .. } => 0.0,
+        FeatureKind::Text { height, .. } => height,
+        _ => return None,
+    };
+    let (at, up) = (item.transform.position, Frame::new(&item.transform).dir_out([0.0, 0.0, 1.0]));
+    let was = exits(before, at, up);
+    let rank = was.iter().position(|(t, _)| (-0.01..=depth + 0.01).contains(t))?;
+    let mut t = item.transform;
+    if let Some((now, normal)) = exits(after, at, up).get(rank) {
+        let (sunk, was_normal) = was[rank];
+        // What stood square on the surface still does.
+        let mut out = up;
+        if dot(up, was_normal) > 1.0 - 1e-6 && dot(*normal, was_normal) < 1.0 - 1e-9 {
+            t.rotation = turned(t.rotation, was_normal, *normal);
+            out = Frame::new(&t).dir_out([0.0, 0.0, 1.0]);
+        }
+        let to = sub(mul(up, *now), mul(out, sunk));
+        if len(to) > 1e-6 {
+            t.position = add(at, to);
+        }
+    }
+    Some(t)
+}
+
 /// The feature's kind and transform after the edit.
 pub fn reshape(f: &Feature, op: &ShapeOp) -> Result<(FeatureKind, Transform)> {
     if let ShapeOp::Scale { scale, pivot } = op {
@@ -495,6 +569,17 @@ fn scale_whole(f: &Feature, s: V3, pivot: V3) -> Result<(FeatureKind, Transform)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_with_a_surface_gives_the_same_rotation_back_as_angles() {
+        for deg in [[0.0; 3], [20.0, 0.0, 30.0], [0.0, 90.0, 40.0], [-70.0, 35.0, 200.0]] {
+            for to in [[0.0, 0.6, 0.8], [1.0, 0.0, 0.0], [-0.6, 0.0, 0.8]] {
+                let (m, up) = (rotation(deg), |r: [V3; 3]| [r[0][2], r[1][2], r[2][2]]);
+                let now = up(rotation(turned(deg, up(m), to)));
+                assert!(len(sub(now, to)) < 1e-9, "{deg:?} to {to:?}: {now:?}");
+            }
+        }
+    }
     use crate::document::{Document, Edit, Op, Transform};
     use crate::eval::volume;
 
