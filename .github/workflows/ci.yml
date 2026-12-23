@@ -120,10 +120,33 @@ jobs:
             tar czf "out/$d.tar.gz" "$d"
             cp target/release/bundle/appimage/*.AppImage out/
           else
-            tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
+            COPYFILE_DISABLE=1 tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
             cp target/release/bundle/dmg/*.dmg out/
           fi
           ls -la out
+      # Without a sealed bundle signature macOS calls a downloaded app "damaged" and won't open it.
+      # Checks the files people download, not the build folder.
+      - name: Check macOS signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          check() {
+            codesign --verify --deep --strict --verbose=2 "$1"
+            codesign -d --verbose=2 "$1" 2>&1 | tee sig.txt
+            grep -q '^Identifier=dev.shim.Shim$' sig.txt
+            grep -q '^Sealed Resources version=2' sig.txt
+          }
+          mkdir -p "$RUNNER_TEMP/tar" "$RUNNER_TEMP/dmg"
+          tar -C "$RUNNER_TEMP/tar" -xzf out/*.app.tar.gz
+          check "$RUNNER_TEMP/tar/Shim.app"
+          hdiutil attach out/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          check "$RUNNER_TEMP/dmg/Shim.app"
+          hdiutil detach "$RUNNER_TEMP/dmg" || hdiutil detach -force "$RUNNER_TEMP/dmg"
+          # And it starts: still running after a few seconds.
+          "$RUNNER_TEMP/tar/Shim.app/Contents/MacOS/shim" & pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
           name: shim-${{ matrix.name }}
@@ -143,7 +166,7 @@ jobs:
 
               curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install.sh | bash
 
-          macOS (Apple silicon): open the .dmg, drag Shim to Applications, then right-click → Open the first time (unsigned).
+          macOS (Apple silicon): open the .dmg and drag Shim to Applications. The app is not notarized by Apple, so the first launch is blocked: click Done, then System Settings → Privacy & Security → Open Anyway.
           NOTES
           for i in 1 2 3; do
             gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
