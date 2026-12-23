@@ -6,11 +6,35 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 
 - Shapes: box, cylinder, sphere, cone, wedge, tube, text (raised or engraved).
 - Booleans (Manifold): join, hole, intersect, new body. Patterns (linear, circular), mirror, place on plate, center.
-- Drag parts across the plate with grid snap; push/pull flat faces (P).
+- Direct modelling: drag faces, edges and corners in the viewport; extrude, inset, bevel, loop cut, move, rotate, scale, subtract and merge ([how](#modelling)).
 - Screw holes M2–M12 and #4-40 to 3/8"-16 with countersink, counterbore or nut trap; hardware pockets for heat-set inserts (by length), magnets, bearings and nuts (Advanced). Print fit: tight, normal, loose.
 - Templates: box with lid, Gridfinity bin and baseplate, L bracket, wall hook, cable clip, fan mount, phone stand.
 - Files: open and save as 3MF (slicers open it; Shim keeps the feature list inside), export STL or 3MF, send to Bambu Studio or OrcaSlicer, import watertight STL/3MF meshes.
 - Print checks for the A1 mini: fit, on-plate, overhangs, thin floors and walls around pockets, small text.
+
+## Modelling
+
+The toolbar at the top left of the viewport has two modes. **SHAPE** works on whole shapes, **EDIT** on their faces, edges and corners. Double-click a shape (or press `Tab`) to edit it, `Esc` to step back out.
+
+Every tool works the same way: pick the tool, then drag the thing you want to change. The amount appears under the model, where you can type an exact number instead.
+
+| Tool | Key | Dragging does |
+|---|---|---|
+| Move | `G` | Moves a shape, face, edge or corner; the arrows keep it on one axis |
+| Rotate | `R` | Turns it about the ring you grab |
+| Scale | `S` | Stretches it along a handle, or evenly from the middle one |
+| Extrude | `E` | Pulls a face out to add material, or pushes it in to cut a pocket |
+| Inset | `I` | Draws a smaller face inside the one you drag, ready to extrude |
+| Bevel | `B` | Rounds or flattens an edge, or all edges of a face |
+| Loop cut | `C` | Click an edge to add a ring of edges around the shape there |
+
+- `Shift`-click picks more than one. `Shift` while dragging turns snapping off. `1` `2` `3` limit picking to corners, edges or faces, `0` picks any.
+- `Delete` removes the picked edges or corners and closes the gap.
+- **Subtract** cuts the selected shape out of what it overlaps, **Duplicate** (`Shift+D`) copies it, **Merge all** joins everything into one editable shape.
+- A box stays a box while its numbers can describe it: dragging its side changes the width. Once an edge or corner moves on its own it becomes an edited shape, with no width/depth/height fields. Undo brings them back.
+- Holes and text stay on the surface they were placed on when you move or tilt it.
+- Templates, text and imported meshes follow their own settings; press **MAKE EDITABLE** to work on their faces.
+- View: drag empty space or the middle button to orbit, right-drag to pan, wheel to zoom, `F` to frame, `Alt`-drag to orbit over a shape.
 
 ## Install the test build
 
@@ -106,7 +130,7 @@ Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-de
 | `scripts/perf-test.sh` | Runs the performance test in each render mode and collects the reports. |
 | `packaging/` | Arch PKGBUILD, the desktop entry, and Windows installer and build settings. |
 
-**Document model.** A document is an ordered list of features (primitive, transform, join/cut/intersect, suppressed). Every change is an `Edit`; applying one returns its inverse, and the history stores those pairs, never document copies. Dragging a field folds into one undo step until release. It will be saved as JSON inside the 3MF from week 5.
+**Document model.** A document is an ordered list of features (primitive or edited shape, transform, join/cut/intersect, suppressed). Every change is an `Edit`; applying one returns its inverse, and the history stores those pairs, never document copies. Dragging a field folds into one undo step until release. It will be saved as JSON inside the 3MF from week 5.
 
 **Viewport.** Z is up and the plate is Z = 0, like the slicer. The plate is the A1 mini's 180 × 180 mm. It redraws only when something changes. Meshes cross IPC as raw little-endian bytes (`tauri::ipc::Response`) and become typed-array views without a copy.
 
@@ -114,4 +138,4 @@ Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-de
 
 ## Keys
 
-`Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo, `Delete` removes the selected feature, `F` frames everything, `Esc` clears the selection. In a number field: arrows step 1 mm (Shift 10, Alt 0.1); drag the field's label to scrub.
+`Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo, `Delete` removes the selected feature (or the picked edges and corners in EDIT), `Tab` switches between SHAPE and EDIT, `F` frames everything, `Esc` steps back. Tool keys are under [Modelling](#modelling). In a number field: arrows step 1 mm (Shift 10, Alt 0.1); drag the field's label to scrub.

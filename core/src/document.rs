@@ -5,6 +5,7 @@
 //! Stored as JSON (later inside the 3MF). All lengths are millimetres,
 //! all angles degrees.
 
+use crate::poly::Poly;
 use crate::templates::Template;
 use crate::text::{TextAlign, TextFont};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result};
 
 /// Bumped when the stored JSON changes shape; older files are migrated on load.
-pub const FORMAT: u32 = 1;
+/// 2 added `shape` features. A document without any is still written as 1, so an older Shim opens it.
+pub const FORMAT: u32 = 2;
 
 /// Largest size we accept for any length. Far beyond any bed, small enough
 /// that a typo (an extra zero or three) is caught instead of built.
@@ -123,6 +125,8 @@ pub enum FeatureKind {
     /// An imported STL/3MF mesh (watertight), centred on the origin in XY and sitting on z = 0.
     /// `vertices` is base64 of little-endian f32 xyz, `triangles` base64 of u32 index triples.
     Mesh { source: String, vertices: String, triangles: String, scale: f64 },
+    /// A solid edited directly by its faces, edges and corners (see `reshape`).
+    Shape { solid: Poly },
 }
 
 /// What a hole has at its top (surface) end.
@@ -152,6 +156,7 @@ impl FeatureKind {
             Self::Text { .. } => "Text",
             Self::Template { part } => part.default_name(),
             Self::Mesh { .. } => "Imported mesh",
+            Self::Shape { .. } => "Shape",
             Self::Extrude { distance, .. } if *distance < 0.0 => "Push",
             Self::Extrude { .. } => "Pull",
         }
@@ -212,6 +217,7 @@ impl FeatureKind {
                 segs(*segments)
             }
             Self::Template { part } => part.validate(),
+            Self::Shape { solid } => solid.validate(),
             Self::Mesh { vertices, triangles, scale, .. } => {
                 if !scale.is_finite() || !(0.01..=100.0).contains(scale) {
                     return Err(Error::Invalid("scale must be 1–10000 %".into()));
@@ -355,6 +361,11 @@ pub enum Edit {
         id: FeatureId,
         kind: FeatureKind,
     },
+    /// Swaps a feature's kind for another type, keeping its place (a box becoming a shape).
+    Convert {
+        id: FeatureId,
+        kind: FeatureKind,
+    },
     SetTransform {
         id: FeatureId,
         transform: Transform,
@@ -451,6 +462,12 @@ impl Document {
                 let old = std::mem::replace(&mut f.kind, kind.clone());
                 Ok(Applied { forward: Edit::SetKind { id, kind }, inverse: Edit::SetKind { id, kind: old } })
             }
+            Edit::Convert { id, kind } => {
+                kind.validate()?;
+                let f = self.feature_mut(id)?;
+                let old = std::mem::replace(&mut f.kind, kind.clone());
+                Ok(Applied { forward: Edit::Convert { id, kind }, inverse: Edit::Convert { id, kind: old } })
+            }
             Edit::SetTransform { id, transform } => {
                 transform.validate()?;
                 let f = self.feature_mut(id)?;
@@ -525,7 +542,10 @@ impl Document {
     }
 
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("document always serialises")
+        let shapes = self.features.iter().any(|f| matches!(f.kind, FeatureKind::Shape { .. }));
+        let mut v = serde_json::to_value(self).expect("document always serialises");
+        v["format"] = if shapes { FORMAT } else { 1 }.into();
+        serde_json::to_string_pretty(&v).expect("document always serialises")
     }
 
     pub fn from_json(s: &str) -> Result<Self> {
@@ -646,6 +666,12 @@ mod tests {
         assert_eq!(Document::from_json(&json).unwrap(), doc);
         let newer = json.replace("\"format\": 1", "\"format\": 99");
         assert_eq!(Document::from_json(&newer), Err(Error::NewerFormat(99)));
+        // Only a document with a shape in it needs this version of Shim.
+        let solid = Poly::from_manifold(&crate::eval::solid(&doc.features[1].kind)).unwrap();
+        doc.apply(Edit::Convert { id: doc.features[1].id, kind: FeatureKind::Shape { solid } }).unwrap();
+        let json = doc.to_json();
+        assert!(json.contains("\"format\": 2"), "{json}");
+        assert_eq!(Document::from_json(&json).unwrap(), doc);
     }
 
     #[test]

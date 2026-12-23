@@ -121,6 +121,7 @@ fn solid_reaching(kind: &FeatureKind, through: Option<f64>) -> Manifold {
                 Err(_) => Manifold::empty(),
             }
         }
+        FeatureKind::Shape { ref solid } => solid.to_manifold().unwrap_or_else(|_| Manifold::empty()),
         FeatureKind::Extrude { ref profile, distance } => {
             let shape = CrossSection::from_polygons_with_fill_rule(profile, manifold_csg::FillRule::NonZero);
             // Reach a hair past the face so the join or cut never leaves a skin.
@@ -239,6 +240,18 @@ fn to_body(m: &Manifold, owners: &HashMap<u32, FeatureId>) -> Body {
 }
 
 pub fn evaluate(doc: &Document) -> Evaluated {
+    let (bodies, tools, owners) = build(doc);
+    Evaluated { bodies: bodies.iter().filter(|b| !b.is_empty()).map(|b| to_body(b, &owners)).collect(), tools }
+}
+
+/// The finished solids themselves, one per body.
+pub fn solids(doc: &Document) -> Vec<Manifold> {
+    build(doc).0.into_iter().filter(|b| !b.is_empty()).collect()
+}
+
+type Built = (Vec<Manifold>, Vec<(FeatureId, Mesh)>, HashMap<u32, FeatureId>);
+
+fn build(doc: &Document) -> Built {
     let mut owners: HashMap<u32, FeatureId> = HashMap::new();
     let mut bodies: Vec<Manifold> = Vec::new();
     let mut tools = Vec::new();
@@ -286,7 +299,7 @@ pub fn evaluate(doc: &Document) -> Evaluated {
             }
         }
     }
-    Evaluated { bodies: bodies.iter().filter(|b| !b.is_empty()).map(|b| to_body(b, &owners)).collect(), tools }
+    (bodies, tools, owners)
 }
 
 /// A flat face of a body, ready to push or pull.

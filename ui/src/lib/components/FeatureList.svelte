@@ -54,6 +54,8 @@
         return `⌀ ${+(k.outerRadius * 2).toFixed(2)} / ${+(k.innerRadius * 2).toFixed(2)} × ${+k.height.toFixed(2)}`;
       case "mesh":
         return `${k.source}${k.scale !== 1 ? ` · ${+(k.scale * 100).toFixed(1)} %` : ""}`;
+      case "shape":
+        return `${k.solid.faces.length} faces, edited`;
       case "extrude":
         return `${k.distance < 0 ? "in" : "out"} ${+Math.abs(k.distance).toFixed(2)} mm`;
       case "template":

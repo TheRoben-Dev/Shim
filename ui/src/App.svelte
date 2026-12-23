@@ -15,6 +15,12 @@
   import { docStore } from "./lib/stores/doc.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { ui } from "./lib/stores/ui.svelte";
+  import { edit, type Tool } from "./lib/stores/edit.svelte";
+  import type { Filter } from "./lib/viewport/editor";
+
+  /** Blender's keys where it has one. */
+  const TOOL_KEYS: Record<string, Tool> = { g: "move", r: "rotate", s: "scale", e: "extrude", p: "extrude", i: "inset", b: "bevel", c: "cut" };
+  const FILTER_KEYS: Record<string, Filter> = { "0": "any", "1": "corner", "2": "edge", "3": "face" };
 
   let autorun = $state<PerfConfig | null>(null);
   let ready = $state(false);
@@ -62,6 +68,12 @@
     return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
   }
 
+  /** A clicked button gives the keyboard back to the viewport's shortcuts; one reached by Tab keeps it. */
+  function clicked(e: MouseEvent) {
+    const b = document.activeElement;
+    if (e.detail > 0 && b instanceof HTMLButtonElement) b.blur();
+  }
+
   function keydown(e: KeyboardEvent) {
     if (ui.view !== "model") return;
     const mod = e.ctrlKey || e.metaKey;
@@ -83,22 +95,31 @@
       void files.exportAs("stl");
     } else if (mod && k === "z" && !typing(e.target)) {
       e.preventDefault();
-      void (e.shiftKey ? docStore.redo() : docStore.undo());
+      void edit.undo(e.shiftKey);
     } else if (mod && k === "y" && !typing(e.target)) {
       e.preventDefault();
-      void docStore.redo();
+      void edit.undo(true);
     } else if (typing(e.target) || mod) {
       return;
-    } else if ((e.key === "Delete" || e.key === "Backspace") && docStore.selected !== null) {
+    } else if (e.key === "Delete" || e.key === "Backspace" || k === "x") {
       e.preventDefault();
-      void docStore.remove(docStore.selected);
+      void edit.remove();
     } else if (e.key === "Escape") {
-      if (ui.pushMode) ui.pushMode = false;
-      else docStore.selected = null;
+      edit.back();
+    } else if (e.key === "Tab" && !e.shiftKey && !e.altKey && document.activeElement === document.body) {
+      // Only when no control has the focus, so the keyboard can still walk the interface.
+      e.preventDefault();
+      void edit.setMode(edit.mode === "edit" ? "shape" : "edit");
     } else if (k === "f") {
-      ui.viewport?.frameAll();
-    } else if (k === "p") {
-      ui.pushMode = !ui.pushMode;
+      if (edit.mode === "edit" && docStore.selected !== null) void edit.frame();
+      else ui.viewport?.frameAll();
+    } else if (k === "d" && e.shiftKey && docStore.selected !== null) {
+      void docStore.duplicate(docStore.selected);
+    } else if (!e.altKey && !e.repeat && TOOL_KEYS[k]) {
+      e.preventDefault();
+      void edit.setTool(TOOL_KEYS[k], true);
+    } else if (edit.mode === "edit" && FILTER_KEYS[k]) {
+      edit.setFilter(FILTER_KEYS[k]);
     }
   }
 
@@ -108,7 +129,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} oncontextmenu={contextmenu} />
+<svelte:window onkeydown={keydown} onclick={clicked} oncontextmenu={contextmenu} />
 
 <div class="shell">
   <TopBar />

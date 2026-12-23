@@ -104,6 +104,14 @@ function geometry(k: FeatureKind): BufferGeometry {
       s.holes.push(new Shape().absarc(0, 0, k.innerRadius, 0, Math.PI * 2, true));
       return new ExtrudeGeometry(s, { depth: k.height, bevelEnabled: false, curveSegments: k.segments });
     }
+    case "shape": {
+      // Preview only: outlines as fans, holes ignored.
+      const g = new BufferGeometry();
+      const pts = k.solid.faces.flatMap(([l]) => l.slice(2).flatMap((_, i) => [l[0], l[i + 1], l[i + 2]].flatMap((v) => k.solid.verts[v])));
+      g.setAttribute("position", new BufferAttribute(new Float32Array(pts), 3));
+      g.computeVertexNormals();
+      return g;
+    }
     case "mesh":
       return new BoxGeometry(20, 20, 20).translate(0, 0, 10);
     case "extrude": {
@@ -133,9 +141,10 @@ function geometry(k: FeatureKind): BufferGeometry {
 }
 
 function meshOf(f: Feature, flags = BODY): Part {
-  const g = geometry(f.kind).toNonIndexed();
+  const made = geometry(f.kind);
+  const g = made.index ? made.toNonIndexed() : made;
   const r = f.transform.rotation.map((d) => (d * Math.PI) / 180);
-  const m = new Matrix4().makeRotationFromEuler(new Euler(r[0], r[1], r[2], "XYZ"));
+  const m = new Matrix4().makeRotationFromEuler(new Euler(r[0], r[1], r[2], "ZYX"));
   m.setPosition(new Vector3(...f.transform.position));
   g.applyMatrix4(m);
   const positions = g.getAttribute("position").array as Float32Array;
@@ -232,6 +241,11 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
     case "doc_export":
     case "send_to_slicer":
       throw new Error("Files need the desktop app (this is the browser preview).");
+    case "doc_topology":
+      return r([]);
+    case "doc_reshape":
+    case "doc_merge":
+      throw new Error("Editing faces needs the desktop app (this is the browser preview).");
     case "doc_face_at":
       // Push/pull needs the real kernel.
       return r(null);

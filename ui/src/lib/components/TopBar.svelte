@@ -1,6 +1,7 @@
 <script lang="ts">
   import { docStore } from "../stores/doc.svelte";
   import { ui, type View } from "../stores/ui.svelte";
+  import { edit } from "../stores/edit.svelte";
   import { files } from "../stores/files.svelte";
 
   const VIEWS: { id: View; label: string }[] = [
@@ -35,8 +36,8 @@
         <button type="button" role="radio" aria-checked={docStore.mode === m} onclick={() => void docStore.setMode(m)}>{m.toUpperCase()}</button>
       {/each}
     </div>
-    <button type="button" class="btn ghost" disabled={!st?.canUndo} title={st?.undoLabel ? `Undo ${st.undoLabel} (${mod}Z)` : "Nothing to undo"} onclick={() => void docStore.undo()}>UNDO</button>
-    <button type="button" class="btn ghost" disabled={!st?.canRedo} title={st?.redoLabel ? `Redo ${st.redoLabel} (${mod}Shift+Z)` : "Nothing to redo"} onclick={() => void docStore.redo()}>REDO</button>
+    <button type="button" class="btn ghost" disabled={!st?.canUndo} title={st?.undoLabel ? `Undo ${st.undoLabel} (${mod}Z)` : "Nothing to undo"} onclick={() => void edit.undo()}>UNDO</button>
+    <button type="button" class="btn ghost" disabled={!st?.canRedo} title={st?.redoLabel ? `Redo ${st.redoLabel} (${mod}Shift+Z)` : "Nothing to redo"} onclick={() => void edit.undo(true)}>REDO</button>
     <div class="file">
       <button type="button" class="btn ghost" title="New ({mod}N)" onclick={() => void files.newDoc()}>NEW</button>
       <button type="button" class="btn ghost" title="Open a Shim 3MF ({mod}O)" onclick={() => void files.open()}>OPEN</button>

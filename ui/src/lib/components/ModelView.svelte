@@ -4,6 +4,9 @@
   import { docStore } from "../stores/doc.svelte";
   import { settings } from "../stores/settings.svelte";
   import { ui } from "../stores/ui.svelte";
+  import { edit } from "../stores/edit.svelte";
+  import ToolBar from "./ToolBar.svelte";
+  import AmountBar from "./AmountBar.svelte";
 
   let canvas = $state<HTMLCanvasElement>();
   let vp = $state<Viewport | null>(null);
@@ -15,11 +18,12 @@
     if (!canvas || !settings.loaded) return;
     const v = new Viewport(canvas, { antialias: aa, pixelRatio: settings.value.pixelRatio });
     v.onPick((id) => (docStore.selected = id));
-    v.onPush((p) => docStore.pushPull(p.phase, p.body, p.tri, p.distance, p.free ? 0 : settings.value.snapStep));
     v.onDrag((d) => docStore.dragMove(d.id, d.dx, d.dy, d.free ? 0 : settings.value.snapStep, d.done));
+    const detach = edit.attach(v);
     vp = v;
     ui.viewport = v;
     return () => {
+      detach();
       ui.viewport = null;
       v.dispose();
       vp = null;
@@ -28,10 +32,6 @@
 
   $effect(() => {
     vp?.setPixelRatio(settings.value.pixelRatio);
-  });
-
-  $effect(() => {
-    if (vp) vp.pushMode = ui.pushMode;
   });
 
   $effect(() => {
@@ -48,6 +48,17 @@
 
   $effect(() => {
     vp?.setSelected(docStore.selected);
+  });
+
+  // After the two above: the editor draws on top of the current meshes.
+  $effect(() => {
+    void docStore.parts;
+    if (vp) edit.syncEditor();
+  });
+
+  $effect(() => {
+    void docStore.parts;
+    if (vp) void edit.syncGizmo();
   });
 
   // FPS readout: renders continuously while on, like a game overlay.
@@ -77,16 +88,10 @@
 <div class="model">
   <canvas bind:this={canvas}></canvas>
   <div class="overlay">
-    <button
-      type="button"
-      class="btn ghost tiny"
-      class:on={ui.pushMode}
-      aria-pressed={ui.pushMode}
-      title="Push/pull (P): drag a flat face to move it in or out"
-      onclick={() => (ui.pushMode = !ui.pushMode)}>PUSH/PULL</button
-    >
     <button type="button" class="btn ghost tiny" title="Frame everything (F)" onclick={() => vp?.frameAll()}>FIT</button>
   </div>
+  <ToolBar />
+  <AmountBar />
   {#if docStore.error}
     <div class="toast error" role="alert">{docStore.error}</div>
   {/if}
@@ -123,7 +128,7 @@
   .toast {
     position: absolute;
     left: 50%;
-    bottom: 12px;
+    bottom: 64px;
     transform: translateX(-50%);
     padding: 6px 12px;
     background: var(--bg-1);
