@@ -338,6 +338,25 @@ mod tests {
     }
 
     #[test]
+    fn threemf_round_trips_an_edited_shape() {
+        let mut d = doc();
+        let f = d.features[0].clone();
+        let top = crate::reshape::ShapeOp::Bevel { edges: vec![[0, 1]], width: 1.0, segments: 4 };
+        let (kind, _) = crate::reshape::reshape(&f, &top)
+            .or_else(|_| {
+                // Corner numbering is the kernel's; if 0-1 is a diagonal, 0-2 is an edge.
+                let other = crate::reshape::ShapeOp::Bevel { edges: vec![[0, 2]], width: 1.0, segments: 4 };
+                crate::reshape::reshape(&f, &other)
+            })
+            .unwrap();
+        assert!(matches!(kind, FeatureKind::Shape { .. }));
+        d.apply(Edit::Convert { id: f.id, kind }).unwrap();
+        let back = open_3mf(&threemf(&evaluate(&d), "x", Some(&d)).unwrap()).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(crate::eval::volume(&back), crate::eval::volume(&d));
+    }
+
+    #[test]
     fn imports_stl_and_3mf_meshes_as_features() {
         let d = doc();
         let ev = evaluate(&d);

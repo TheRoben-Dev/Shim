@@ -24,6 +24,7 @@ export type FeatureKind =
   | { type: "hole"; diameter: number; depth: number; through: boolean; head: HoleHead; segments: number }
   | { type: "template"; part: TemplatePart }
   | { type: "mesh"; source: string; vertices: string; triangles: string; scale: number }
+  | { type: "shape"; solid: { verts: Vec3[]; faces: number[][][] } }
   | { type: "extrude"; profile: [number, number][][]; distance: number }
   | { type: "text"; text: string; size: number; height: number; font: "sans" | "mono"; align: "left" | "center" | "right" };
 
@@ -47,6 +48,48 @@ export interface Face {
   rotation: Vec3;
   normal: Vec3;
   profile: [number, number][][];
+}
+
+/** A direct edit (core/src/reshape.rs). Lengths in mm in the part's space. */
+export type ShapeOp =
+  | { type: "makeEditable" }
+  | { type: "transform"; verts: number[]; matrix: number[] }
+  | { type: "offset"; faces: number[]; distance: number }
+  | { type: "extrude"; faces: number[]; distance: number }
+  | { type: "inset"; faces: number[]; distance: number }
+  | { type: "bevel"; edges: [number, number][]; width: number; segments: number }
+  | { type: "loopCut"; edge: [number, number]; at: number }
+  | { type: "dissolve"; edges: [number, number][] }
+  | { type: "scale"; scale: Vec3; pivot: Vec3 };
+
+export interface TopoEdge {
+  a: number;
+  b: number;
+  /** Edges of one round outline share a chain. */
+  chain: number;
+  faces: [number, number];
+  /** Between two facets of one round surface. */
+  soft: boolean;
+}
+
+export interface TopoFace {
+  triangles: [number, number, number][];
+  verts: number[];
+  normal: Vec3;
+  center: Vec3;
+  /** Facets of one round surface share a patch. */
+  patch: number;
+}
+
+/** A feature's own corners, edges and faces, placed in the part. */
+export interface Topology {
+  id: number;
+  verts: Vec3[];
+  soft: boolean[];
+  edges: TopoEdge[];
+  faces: TopoFace[];
+  /** Has settings a direct edit would lose; must be made editable first. */
+  locked: boolean;
 }
 
 export type HoleHead =
@@ -203,6 +246,11 @@ export const api = {
   docMesh: () => call<ArrayBuffer>("doc_mesh"),
   docFeatureBounds: (id: number) => call<[Vec3, Vec3] | null>("doc_feature_bounds", { id }),
   docFaceAt: (body: number, tri: number) => call<Face | null>("doc_face_at", { body, tri }),
+  /** Same `mergeKey` = one drag; `op` is always measured from where the drag began. */
+  docReshape: (label: string, id: number, op: ShapeOp, mergeKey?: string) =>
+    call<DocState>("doc_reshape", { args: { label, id, op, mergeKey: mergeKey ?? null } }),
+  docMerge: () => call<DocState>("doc_merge"),
+  docTopology: () => call<Topology[]>("doc_topology"),
   docChecks: () => call<PrintCheck[]>("doc_checks"),
   docSave: (path: string) => call<Opened>("doc_save", { path }),
   docOpen: (path: string) => call<Opened>("doc_open", { path }),

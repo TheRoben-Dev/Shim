@@ -26,6 +26,7 @@ import {
   Scene,
   Vector2,
   Vector3,
+  MOUSE,
   WebGLRenderer,
   type Material,
   type Object3D,
@@ -78,9 +79,15 @@ export function geometryOf(part: Part): BufferGeometry {
 /** dx/dy: plate millimetres from where the drag started. free: Shift held (no snapping). */
 export type DragEvent = { id: number; dx: number; dy: number; free: boolean; done: boolean };
 export type DragHandler = (e: DragEvent) => void;
-/** distance: mm along the face normal (out is positive). */
-export type PushEvent = { phase: "start" | "move" | "end"; body: number; tri: number; distance: number; free: boolean };
-export type PushHandler = (e: PushEvent) => void;
+/** A point on a body under the pointer. */
+export interface BodyHit {
+  body: number;
+  tri: number;
+  /** The feature that made the triangle. */
+  feature: number;
+  point: Vector3;
+  normal: Vector3;
+}
 
 export class Viewport {
   readonly renderer: WebGLRenderer;
@@ -105,10 +112,8 @@ export class Viewport {
   #onFrame: ((t: number) => void) | null = null;
   #down: Vector2 | null = null;
   #onDrag: DragHandler | null = null;
-  #onPush: PushHandler | null = null;
-  /** Push/pull mode: a drag on any flat face moves it along its normal. */
-  pushMode = false;
-  #push: { body: number; tri: number; point: Vector3; normal: Vector3; pointer: number } | null = null;
+  /** Edit mode has its own picking and dragging (editor.ts); this one's stay out of the way. */
+  editing = false;
   /** A move drag in progress: the feature, the horizontal plane it slides on and where it was grabbed. */
   #drag: { id: number; plane: Plane; start: Vector3; pointer: number } | null = null;
   #host: HTMLElement;
@@ -131,6 +136,8 @@ export class Viewport {
     this.controls.target.set(BED.x / 2, BED.y / 2, 0);
     this.controls.screenSpacePanning = true;
     this.controls.zoomToCursor = true;
+    // The wheel already zooms, so the middle button orbits (Shift pans), also with the pointer on the part.
+    this.controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN };
     this.controls.addEventListener("change", () => this.requestRender());
     this.controls.update();
 
@@ -239,7 +246,7 @@ export class Viewport {
     const sel = new Color(this.#palette.part).lerp(new Color(this.#palette.select), 0.6);
     const arr = colors.array as Float32Array;
     for (let t = 0; t < features.length; t++) {
-      const c = features[t] === this.#selected ? sel : base;
+      const c = !this.editing && features[t] === this.#selected ? sel : base;
       for (let k = 0; k < 3; k++) {
         const o = t * 9 + k * 3;
         arr[o] = c.r;
@@ -257,6 +264,13 @@ export class Viewport {
     this.requestRender();
   }
 
+  /** In edit mode the picked face is highlighted instead of the whole feature. */
+  setEditing(on: boolean) {
+    this.editing = on;
+    this.canvas.style.cursor = "";
+    this.setSelected(this.#selected);
+  }
+
   onPick(cb: ((id: number | null) => void) | null) {
     this.#onPick = cb;
   }
@@ -266,44 +280,9 @@ export class Viewport {
     this.#onDrag = cb;
   }
 
-  /** Push/pull drags: start with the face, then distances (mm along its normal) until done. */
-  onPush(cb: PushHandler | null) {
-    this.#onPush = cb;
-  }
-
-  #grabFace(e: PointerEvent): boolean {
-    if (!this.pushMode || !this.#onPush) return false;
-    this.#raycaster.setFromCamera(this.#ndc(e.clientX, e.clientY), this.camera);
-    const hit = this.#raycaster
-      .intersectObjects([this.parts], true)
-      .find((h) => h.object instanceof Mesh && !h.object.userData.ghost && h.object.userData.body !== undefined);
-    if (!hit || hit.faceIndex == null || !hit.face) return false;
-    e.stopPropagation();
-    this.#down = null;
-    this.#push = { body: hit.object.userData.body as number, tri: hit.faceIndex, point: hit.point.clone(), normal: hit.face.normal.clone(), pointer: e.pointerId };
-    this.canvas.setPointerCapture(e.pointerId);
-    this.#onPush({ phase: "start", body: this.#push.body, tri: this.#push.tri, distance: 0, free: e.shiftKey });
-    return true;
-  }
-
-  /** Signed distance along the face normal to the point on that line nearest the pointer's ray. */
-  #pushDistance(clientX: number, clientY: number): number {
-    const p = this.#push!;
-    this.#raycaster.setFromCamera(this.#ndc(clientX, clientY), this.camera);
-    const r = this.#raycaster.ray;
-    const w0 = p.point.clone().sub(r.origin);
-    const b = p.normal.dot(r.direction);
-    const denom = 1 - b * b;
-    if (denom < 1e-6) return 0; // looking straight down the normal
-    const d = p.normal.dot(w0);
-    const e = r.direction.dot(w0);
-    return (b * e - d) / denom;
-  }
-
   #grab = (e: PointerEvent) => {
-    if (e.button !== 0 || e.target !== this.canvas) return;
-    if (this.#grabFace(e)) return;
-    if (!this.#onDrag || this.#selected === null) return;
+    if (e.button !== 0 || e.target !== this.canvas || this.busy()) return;
+    if (this.editing || !this.#onDrag || this.#selected === null) return;
     const hit = this.#hit(e.clientX, e.clientY);
     if (!hit || hit.id !== this.#selected) return;
     e.stopPropagation();
@@ -319,11 +298,6 @@ export class Viewport {
   };
 
   #dragMove = (e: PointerEvent) => {
-    const pp = this.#push;
-    if (pp && e.pointerId === pp.pointer) {
-      this.#onPush?.({ phase: "move", body: pp.body, tri: pp.tri, distance: this.#pushDistance(e.clientX, e.clientY), free: e.shiftKey });
-      return;
-    }
     const d = this.#drag;
     if (!d || e.pointerId !== d.pointer) return;
     this.#raycaster.setFromCamera(this.#ndc(e.clientX, e.clientY), this.camera);
@@ -333,13 +307,6 @@ export class Viewport {
   };
 
   #dragEnd = (e: PointerEvent) => {
-    const pp = this.#push;
-    if (pp && e.pointerId === pp.pointer) {
-      this.#push = null;
-      if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
-      this.#onPush?.({ phase: "end", body: pp.body, tri: pp.tri, distance: 0, free: e.shiftKey });
-      return;
-    }
     const d = this.#drag;
     if (!d || e.pointerId !== d.pointer) return;
     this.#drag = null;
@@ -348,16 +315,19 @@ export class Viewport {
     this.#onDrag?.({ id: d.id, dx: 0, dy: 0, free: e.shiftKey, done: true });
   };
 
+  /** True while the pointer is on something else that wants the click (the gizmo). */
+  busy: () => boolean = () => false;
+
   #pointerDown = (e: PointerEvent) => {
-    if (e.button === 0) this.#down = new Vector2(e.clientX, e.clientY);
+    if (e.button === 0 && !this.busy()) this.#down = new Vector2(e.clientX, e.clientY);
   };
 
   /** A click (not a drag) picks the feature under the pointer. */
   #pointerUp = (e: PointerEvent) => {
-    if (this.#drag || this.#push) return this.#dragEnd(e);
+    if (this.#drag) return this.#dragEnd(e);
     const down = this.#down;
     this.#down = null;
-    if (!down || !this.#onPick || down.distanceTo(new Vector2(e.clientX, e.clientY)) > 4) return;
+    if (this.editing || !down || !this.#onPick || down.distanceTo(new Vector2(e.clientX, e.clientY)) > 4) return;
     this.#onPick(this.pick(e.clientX, e.clientY));
   };
 
@@ -378,6 +348,60 @@ export class Viewport {
         ? (features[hit.faceIndex] ?? null)
         : ((hit.object.userData.featureId as number | undefined) ?? 0);
     return id === null ? null : { id, point: hit.point };
+  }
+
+  /** The solid surface under the pointer. */
+  bodyAt(clientX: number, clientY: number): BodyHit | null {
+    this.#raycaster.setFromCamera(this.#ndc(clientX, clientY), this.camera);
+    return this.#nearest();
+  }
+
+  #nearest(): BodyHit | null {
+    const h = this.#raycaster.intersectObjects([...this.#meshes.values()], false)[0];
+    if (!h?.face || h.faceIndex == null) return null;
+    const features = h.object.userData.features as Uint32Array;
+    return { body: h.object.userData.body as number, tri: h.faceIndex, feature: features[h.faceIndex], point: h.point, normal: h.face.normal.clone() };
+  }
+
+  /** Whether something solid is in front of a point. */
+  hidden(p: Vector3): boolean {
+    const o = this.camera.position;
+    const dist = p.distanceTo(o);
+    this.#raycaster.set(o, p.clone().sub(o).normalize());
+    const hit = this.#nearest();
+    return !!hit && hit.point.distanceTo(o) < dist - Math.max(0.02, dist * 2e-4);
+  }
+
+  /** The pointer's ray. */
+  rayAt(clientX: number, clientY: number) {
+    this.#raycaster.setFromCamera(this.#ndc(clientX, clientY), this.camera);
+    return this.#raycaster.ray.clone();
+  }
+
+  /** Where a point is on the page, px, or null behind the camera. */
+  toScreen(p: Vector3): Vector2 | null {
+    const r = this.canvas.getBoundingClientRect();
+    const q = p.clone().project(this.camera);
+    return q.z > 1 ? null : new Vector2(r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height);
+  }
+
+  /** Millimetres one pixel covers at a point. */
+  mmPerPixel(p: Vector3): number {
+    const depth = p.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new Vector3()));
+    return (2 * Math.max(depth, 0.1) * Math.tan((this.camera.fov * Math.PI) / 360)) / Math.max(1, this.canvas.clientHeight);
+  }
+
+  get palette(): Palette {
+    return this.#palette;
+  }
+
+  /** Bodies on screen: triangle positions and the feature behind each triangle. */
+  bodies(): { body: number; positions: Float32Array; features: Uint32Array }[] {
+    return [...this.#meshes.values()].map((m) => ({
+      body: m.userData.body as number,
+      positions: (m.geometry.getAttribute("position") as BufferAttribute).array as Float32Array,
+      features: m.userData.features as Uint32Array,
+    }));
   }
 
   pick(clientX: number, clientY: number, objects: Object3D[] = [this.parts]): number | null {
@@ -403,6 +427,38 @@ export class Viewport {
     this.controls.target.copy(centre);
     this.camera.position.copy(centre).addScaledVector(dir, dist);
     this.controls.update();
+  }
+
+  #glide = 0;
+
+  /** Brings a box to the middle of the view at a comfortable size, keeping the viewing angle. */
+  frameBox(lo: [number, number, number], hi: [number, number, number], ms = 0) {
+    const min = new Vector3(...lo);
+    const max = new Vector3(...hi);
+    const target = min.clone().add(max).multiplyScalar(0.5);
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const radius = Math.max(max.distanceTo(min) / 2, 2);
+    const position = target.clone().addScaledVector(dir, (radius * 2.2) / Math.sin((this.camera.fov * Math.PI) / 360));
+    const from = { target: this.controls.target.clone(), position: this.camera.position.clone() };
+    const t0 = performance.now();
+    cancelAnimationFrame(this.#glide);
+    const step = () => {
+      const t = ms > 0 ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      const k = 1 - (1 - t) ** 3;
+      this.controls.target.lerpVectors(from.target, target, k);
+      this.camera.position.lerpVectors(from.position, position, k);
+      this.controls.update();
+      if (t < 1) this.#glide = requestAnimationFrame(step);
+    };
+    step();
+  }
+
+  /** How much of the view's height a box takes up, roughly. */
+  shareOfView(lo: [number, number, number], hi: [number, number, number]): number {
+    const min = new Vector3(...lo);
+    const max = new Vector3(...hi);
+    const mid = min.clone().add(max).multiplyScalar(0.5);
+    return max.distanceTo(min) / Math.max(1e-6, this.mmPerPixel(mid) * this.canvas.clientHeight);
   }
 
   #fit() {
@@ -461,6 +517,7 @@ export class Viewport {
   dispose() {
     this.stopLoop();
     cancelAnimationFrame(this.#pending);
+    cancelAnimationFrame(this.#glide);
     this.#resize.disconnect();
     this.#host.removeEventListener("pointerdown", this.#grab, { capture: true });
     this.canvas.removeEventListener("pointerdown", this.#pointerDown);

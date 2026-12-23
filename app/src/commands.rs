@@ -245,3 +245,41 @@ pub fn doc_feature_bounds(state: State<'_, AppState>, id: u32) -> Option<[[f64; 
     let doc = session(&state).doc.clone();
     shim_core::eval::feature_bounds(&doc, id).map(|(lo, hi)| [lo, hi])
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReshapeArgs {
+    pub label: String,
+    pub id: u32,
+    pub op: shim_core::ShapeOp,
+    /// Calls with the same key are one drag, each measured from where it began.
+    #[serde(default)]
+    pub merge_key: Option<String>,
+}
+
+/// A direct edit of a feature's faces, edges or corners.
+#[tauri::command]
+pub fn doc_reshape(state: State<'_, AppState>, args: ReshapeArgs) -> CmdResult<DocState> {
+    let mut s = session(&state);
+    s.reshape(&args.label, args.id, &args.op, args.merge_key.as_deref()).map_err(|e| e.to_string())?;
+    Ok(s.state())
+}
+
+/// Bakes the whole part into editable shapes.
+#[tauri::command]
+pub fn doc_merge(state: State<'_, AppState>) -> CmdResult<DocState> {
+    let mut s = session(&state);
+    s.merge_all().map_err(|e| e.to_string())?;
+    Ok(s.state())
+}
+
+/// Corners, edges and faces of every visible feature, for the viewport's edit mode.
+#[tauri::command]
+pub async fn doc_topology(state: State<'_, AppState>) -> CmdResult<Vec<shim_core::reshape::Topology>> {
+    let doc = session(&state).doc.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        doc.features.iter().filter(|f| !f.suppressed).filter_map(shim_core::reshape::topology).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}

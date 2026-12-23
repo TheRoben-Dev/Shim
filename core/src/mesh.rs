@@ -101,7 +101,7 @@ impl Mesh {
 }
 
 /// Rotation matrix for X, then Y, then Z (extrinsic), angles in degrees.
-fn rotation(deg: [f64; 3]) -> [[f64; 3]; 3] {
+pub(crate) fn rotation(deg: [f64; 3]) -> [[f64; 3]; 3] {
     let [x, y, z] = deg.map(f64::to_radians);
     let (sx, cx, sy, cy, sz, cz) = (x.sin(), x.cos(), y.sin(), y.cos(), z.sin(), z.cos());
     // Rz * Ry * Rx
