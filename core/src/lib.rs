@@ -8,11 +8,14 @@ pub mod eval;
 pub mod history;
 pub mod io;
 pub mod mesh;
+pub mod poly;
+pub mod reshape;
 pub mod templates;
 pub mod text;
 
 pub use document::{Document, Edit, Feature, FeatureId, FeatureKind, HoleHead, Mode, Op, Pattern, Transform};
 pub use history::{DocState, Session};
+pub use reshape::ShapeOp;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum Error {
