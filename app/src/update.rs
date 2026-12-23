@@ -4,10 +4,13 @@
 //!   - `shim-<v>-linux-x86_64.tar.gz`: the plain binary (uses the system WebKitGTK)
 //!   - `Shim_<v>_amd64.AppImage`
 //!   - `Shim-<v>-macos-<arch>.app.tar.gz`
+//!   - `shim-<v>-windows-x86_64.zip`: `shim.exe`, for installed and portable copies
 //!
 //! The app asks the GitHub API for the latest release, downloads the asset
 //! for how it was installed, and swaps it in place: the AppImage file, the
-//! plain binary, or the macOS .app bundle. Downloads are HTTPS from GitHub
+//! plain binary, the macOS .app bundle, or `shim.exe`. Windows won't overwrite a
+//! running program but does let it be renamed, so the old one is moved aside
+//! and deleted by a later run. Downloads are HTTPS from GitHub
 //! and checked against the size and SHA-256 the API reports. There is no
 //! signing key (Tauri's own updater requires one); that can come later.
 //!
@@ -29,6 +32,7 @@ pub enum InstallKind {
     AppImage,
     Binary,
     MacApp,
+    WindowsExe,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +99,7 @@ pub fn asset_matches(kind: InstallKind, arch: &str, name: &str) -> bool {
         InstallKind::AppImage => name.ends_with(".AppImage") && (arch != "x86_64" || name.contains("amd64")),
         InstallKind::Binary => name.ends_with(&format!("-linux-{arch}.tar.gz")),
         InstallKind::MacApp => name.ends_with(&format!("-macos-{arch}.app.tar.gz")),
+        InstallKind::WindowsExe => name.ends_with(&format!("-windows-{arch}.zip")),
     }
 }
 
@@ -127,11 +132,21 @@ pub fn detect(exe: &Path, appimage: Option<&Path>) -> Result<Install, String> {
     Ok(Install { kind: InstallKind::Binary, path: exe.to_path_buf() })
 }
 
-fn current_install() -> Result<Install, String> {
-    if cfg!(target_os = "windows") {
-        return Err("Windows builds don't update themselves yet.".into());
+/// `detect` for Windows: the installer's per-user folder and unzipped portable
+/// copies both update in place.
+pub fn detect_windows(exe: &Path) -> Result<Install, String> {
+    let s = exe.to_string_lossy().replace('\\', "/").to_lowercase();
+    if s.contains("/target/debug/") || s.contains("/target/release/") {
+        return Err("Source builds update with git pull and a rebuild.".into());
     }
+    Ok(Install { kind: InstallKind::WindowsExe, path: exe.to_path_buf() })
+}
+
+fn current_install() -> Result<Install, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if cfg!(target_os = "windows") {
+        return detect_windows(&exe);
+    }
     let exe = exe.canonicalize().unwrap_or(exe);
     let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
     detect(&exe, appimage.as_deref())
@@ -227,6 +242,70 @@ fn untar(archive: &Path, dir: &Path) -> Result<(), String> {
     t.unpack(dir).map_err(|e| format!("couldn't unpack the update: {e}"))
 }
 
+/// Unpacks a .zip into `dir`.
+fn unzip(archive: &Path, dir: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    zip::ZipArchive::new(f).and_then(|mut z| z.extract(dir)).map_err(|e| format!("couldn't unpack the update: {e}"))
+}
+
+/// Virus scanners hold a freshly written program open for a moment, which
+/// makes Windows refuse the rename.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            r => return r,
+        }
+    }
+}
+
+const OLD_EXE: &str = "shim.exe.old-";
+
+/// Puts `new` at `path` while the program at `path` is running.
+fn swap_running_exe(new: &Path, path: &Path) -> Result<(), String> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let old = path.with_file_name(format!("{OLD_EXE}{stamp}"));
+    rename_patiently(path, &old).map_err(|e| e.to_string())?;
+    if let Err(e) = rename_patiently(new, path) {
+        let _ = std::fs::rename(&old, path);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// Deletes programs earlier updates moved aside; ones still running stay for next time.
+fn remove_old_exes(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(OLD_EXE) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Keeps the version in Windows' installed-apps list right, when this copy came
+/// from the installer. Portable copies have no entry.
+#[cfg(windows)]
+fn note_installed_version(exe: &Path, version: &str) {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+    let Ok(key) = winreg::RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Shim", KEY_READ | KEY_WRITE)
+    else {
+        return;
+    };
+    let here = key
+        .get_value::<String, _>("InstallLocation")
+        .is_ok_and(|l| exe.parent().is_some_and(|p| p == Path::new(l.trim_matches('"'))));
+    if here {
+        let _ = key.set_value("DisplayVersion", &version);
+    }
+}
+#[cfg(not(windows))]
+fn note_installed_version(_: &Path, _: &str) {}
+
 /// Finds a file or directory by name anywhere under `dir` (first match).
 fn find(dir: &Path, pred: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     for e in std::fs::read_dir(dir).ok()?.flatten() {
@@ -282,6 +361,14 @@ fn install(inst: &Install, rel: &Release) -> Result<(), String> {
                 }
                 Ok(())
             }
+            InstallKind::WindowsExe => {
+                unzip(&file, &stage)?;
+                let exe = find(&stage, &|p| p.file_name().is_some_and(|n| n == "shim.exe") && p.is_file())
+                    .ok_or("the update has no shim.exe")?;
+                swap_running_exe(&exe, &inst.path)?;
+                note_installed_version(&inst.path, &rel.version);
+                Ok(())
+            }
         }
     })();
     let _ = std::fs::remove_dir_all(&stage);
@@ -299,6 +386,9 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateStatus, String> {
         Ok(i) => i,
         Err(reason) => return Ok(UpdateStatus::NotSupported { reason }),
     };
+    if let (InstallKind::WindowsExe, Some(dir)) = (inst.kind, inst.path.parent()) {
+        remove_old_exes(dir);
+    }
     let rel =
         tauri::async_runtime::spawn_blocking(move || latest_release(inst.kind)).await.map_err(|e| e.to_string())??;
     let state = app.state::<Updater>();
@@ -364,12 +454,15 @@ mod tests {
             "Shim_0.1.5_amd64.AppImage",
             "Shim-0.1.5-macos-aarch64.app.tar.gz",
             "Shim_0.1.5_aarch64.dmg",
+            "Shim_0.1.5_x64-setup.exe",
+            "shim-0.1.5-windows-x86_64.zip",
         ];
         let pick = |k, arch| names.iter().find(|n| asset_matches(k, arch, n)).copied();
         assert_eq!(pick(InstallKind::Binary, "x86_64"), Some(names[0]));
         assert_eq!(pick(InstallKind::AppImage, "x86_64"), Some(names[1]));
         assert_eq!(pick(InstallKind::MacApp, "aarch64"), Some(names[2]));
         assert_eq!(pick(InstallKind::MacApp, "x86_64"), None);
+        assert_eq!(pick(InstallKind::WindowsExe, "x86_64"), Some(names[5]));
     }
 
     #[test]
@@ -400,6 +493,88 @@ mod tests {
         untar(&archive, &out).unwrap();
         let found = find(&out, &|p| p.file_name().is_some_and(|n| n == "shim") && p.is_file()).unwrap();
         assert!(found.ends_with("shim-0.1.5-linux-x86_64/shim"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn windows_copies_update_unless_built_from_source() {
+        let d = |p: &str| detect_windows(Path::new(p));
+        assert_eq!(d(r"C:\Users\r\AppData\Local\Shim\shim.exe").unwrap().kind, InstallKind::WindowsExe);
+        assert_eq!(d(r"D:\Tools\shim-0.2.5\shim.exe").unwrap().kind, InstallKind::WindowsExe);
+        assert!(d(r"C:\src\Shim\target\release\shim.exe").is_err());
+    }
+
+    /// Serves `body` once over plain HTTP on localhost.
+    fn serve_once(body: Vec<u8>) -> String {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/update.zip", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.ends_with(b"\r\n\r\n") {
+                let n = s.read(&mut buf).unwrap();
+                req.extend_from_slice(&buf[..n]);
+            }
+            write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            s.write_all(&body).unwrap();
+        });
+        url
+    }
+
+    fn zipped_exe(content: &[u8]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        z.start_file("shim-9.9.9-windows-x86_64/shim.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(content).unwrap();
+        z.finish().unwrap().into_inner()
+    }
+
+    /// The whole Windows update against a local server, over a program that is
+    /// running at the time (on Windows, where that is the hard part).
+    #[test]
+    fn replaces_the_windows_program_while_it_runs() {
+        let dir = std::env::temp_dir().join(format!("shim-winupd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shim.exe");
+        #[cfg(windows)]
+        let mut running = {
+            std::fs::copy(r"C:\Windows\System32\PING.EXE", &path).unwrap();
+            std::process::Command::new(&path)
+                .args(["-n", "60", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        std::fs::write(&path, b"old").unwrap();
+
+        let body = zipped_exe(b"new program");
+        let inst = Install { kind: InstallKind::WindowsExe, path: path.clone() };
+        let release = |sha256: String| Release {
+            version: "9.9.9".into(),
+            notes: None,
+            asset: Asset { url: serve_once(body.clone()), size: body.len() as u64, sha256: Some(sha256) },
+        };
+        assert!(install(&inst, &release("00".into())).unwrap_err().contains("checksum"));
+        assert_ne!(std::fs::read(&path).unwrap(), b"new program", "a bad download changes nothing");
+
+        install(&inst, &release(hex(&Sha256::digest(&body)))).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new program");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "the new program and the one moved aside");
+
+        #[cfg(windows)]
+        {
+            assert!(running.try_wait().unwrap().is_none(), "the old program kept running");
+            remove_old_exes(&dir);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "a running program can't be deleted yet");
+            running.kill().unwrap();
+            running.wait().unwrap();
+            // The file is released a moment after the process ends.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        remove_old_exes(&dir);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -15,7 +15,7 @@ export function toMarkdown(r: PerfReport): string {
     ["Shim", a.version],
     ["OS", [a.osName, a.kernel && `kernel ${a.kernel}`, a.arch].filter(Boolean).join(", ")],
     ["Desktop", [a.desktop, a.sessionType].filter(Boolean).join(", ") || null],
-    ["WebKitGTK", a.webkit ?? (a.appimage ? "bundled (AppImage)" : null)],
+    [a.os === "windows" ? "WebView2" : "WebKitGTK", a.webkit ?? (a.appimage ? "bundled (AppImage)" : null)],
     ["GPU", a.gpus.length ? a.gpus.join("; ") : null],
     ["OpenGL (glxinfo)", a.glRenderer],
     ["WebGL renderer", `${r.gl.renderer} · ${r.gl.vendor}${/apple/i.test(r.gl.renderer) && a.os === "linux" ? " (masked by WebKit)" : ""}`],

@@ -228,8 +228,71 @@ fn macos_has(app: &str) -> bool {
         .any(|d| Path::new(d).join(format!("{app}.app")).exists())
 }
 
+/// Install folder and program of a slicer on Windows, relative to Program Files.
+fn windows_program(slicer: Slicer) -> (&'static str, &'static str) {
+    match slicer {
+        Slicer::Bambu => ("Bambu Studio", "bambu-studio.exe"),
+        Slicer::Orca => ("OrcaSlicer", "orca-slicer.exe"),
+    }
+}
+
+/// The slicer's program in one of `roots` (Program Files and the like).
+fn in_roots(slicer: Slicer, roots: &[PathBuf]) -> Option<PathBuf> {
+    let (folder, exe) = windows_program(slicer);
+    roots.iter().map(|r| r.join(folder).join(exe)).find(|p| p.is_file())
+}
+
+/// Program Files first, then the installed-apps list for copies put elsewhere.
+#[cfg(windows)]
+fn windows_slicer(slicer: Slicer) -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
+        .collect();
+    roots.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs")));
+    in_roots(slicer, &roots).or_else(|| registered_slicer(slicer))
+}
+
+/// Looks a slicer up in the registry's uninstall entries.
+#[cfg(windows)]
+fn registered_slicer(slicer: Slicer) -> Option<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+    let (name, exe) = windows_program(slicer);
+    for (hive, view) in [
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY),
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
+        (HKEY_CURRENT_USER, KEY_WOW64_64KEY),
+    ] {
+        let Ok(list) = winreg::RegKey::predef(hive)
+            .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Uninstall", KEY_READ | view)
+        else {
+            continue;
+        };
+        for app in list.enum_keys().flatten().filter_map(|k| list.open_subkey(k).ok()) {
+            let text = |k: &str| app.get_value::<String, _>(k).ok().map(|v| v.trim().trim_matches('"').to_string());
+            if !text("DisplayName").is_some_and(|n| n.starts_with(name)) {
+                continue;
+            }
+            let folder = text("InstallLocation").filter(|s| !s.is_empty()).map(PathBuf::from);
+            let beside = text("UninstallString").and_then(|u| Path::new(&u).parent().map(Path::to_path_buf));
+            if let Some(p) = [folder, beside].into_iter().flatten().map(|d| d.join(exe)).find(|p| p.is_file()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn windows_slicer(slicer: Slicer) -> Option<PathBuf> {
+    in_roots(slicer, &[])
+}
+
 /// The first way to start `slicer` that exists here.
 fn find(slicer: Slicer) -> Option<(String, Vec<String>)> {
+    if cfg!(windows) {
+        return windows_slicer(slicer).map(|p| (p.display().to_string(), Vec::new()));
+    }
     launchers(slicer).into_iter().find(|(prog, args)| match prog.as_str() {
         "open" => macos_has(&args[1]),
         "flatpak" => flatpak_has(&args[1]),
@@ -258,11 +321,12 @@ pub async fn send_to_slicer(state: State<'_, AppState>, slicer: Slicer) -> Resul
             return Err("nothing to send: the part is empty".to_string());
         }
         let (prog, mut args) = find(slicer).ok_or_else(|| {
-            match slicer {
-                Slicer::Bambu => "Bambu Studio isn't installed (looked for bambu-studio and the Flatpak)",
-                Slicer::Orca => "OrcaSlicer isn't installed (looked for orca-slicer and the Flatpak)",
-            }
-            .to_string()
+            let (name, looked) = match slicer {
+                Slicer::Bambu => ("Bambu Studio", "bambu-studio and the Flatpak"),
+                Slicer::Orca => ("OrcaSlicer", "orca-slicer and the Flatpak"),
+            };
+            let looked = if cfg!(windows) { "it in Program Files and the installed apps" } else { looked };
+            format!("{name} isn't installed (looked for {looked})")
         })?;
         std::fs::create_dir_all(&dir).map_err(err)?;
         let safe: String =
@@ -275,4 +339,56 @@ pub async fn send_to_slicer(state: State<'_, AppState>, slicer: Slicer) -> Resul
     })
     .await
     .map_err(err)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("shim-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn finds_a_slicer_under_program_files() {
+        let root = temp("slicer");
+        let exe = root.join("Bambu Studio").join("bambu-studio.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        let roots = [root.join("missing"), root.clone()];
+        assert_eq!(in_roots(Slicer::Bambu, &roots), Some(exe));
+        assert_eq!(in_roots(Slicer::Orca, &roots), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn finds_a_slicer_installed_elsewhere_from_the_registry() {
+        let dir = temp("slicer reg");
+        let exe = dir.join("orca-slicer.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ShimTestOrca";
+        let (k, _) = hkcu.create_subkey(key).unwrap();
+        k.set_value("DisplayName", &"OrcaSlicer").unwrap();
+        k.set_value("UninstallString", &format!("\"{}\"", dir.join("Uninstall.exe").display())).unwrap();
+        let found = registered_slicer(Slicer::Orca);
+        hkcu.delete_subkey_all(key).unwrap();
+        assert_eq!(found, Some(exe));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saving_replaces_an_existing_file() {
+        let dir = temp("save");
+        let file = dir.join("part one.3mf");
+        write_atomic(&file, b"old").unwrap();
+        write_atomic(&file, b"new").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file left behind");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

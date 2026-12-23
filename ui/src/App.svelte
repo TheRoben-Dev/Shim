@@ -101,9 +101,14 @@
       ui.pushMode = !ui.pushMode;
     }
   }
+
+  /** WebView2's page menu (Back, Reload, Print…) makes no sense in an app; text keeps its Copy/Paste menu. */
+  function contextmenu(e: MouseEvent) {
+    if (ui.info?.os === "windows" && !typing(e.target) && !getSelection()?.toString()) e.preventDefault();
+  }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} oncontextmenu={contextmenu} />
 
 <div class="shell">
   <TopBar />

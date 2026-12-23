@@ -1,6 +1,6 @@
 # Shim
 
-CAD for the small things you print. An offline desktop modeller for boxes, brackets, spacers and clips: Tinkercad's ease, real millimetre precision, and a tool that knows your printer. Linux and macOS first, Windows after. MIT licence.
+CAD for the small things you print. An offline desktop modeller for boxes, brackets, spacers and clips: Tinkercad's ease, real millimetre precision, and a tool that knows your printer. Linux, macOS and Windows. MIT licence.
 
 **Status: MVP (0.2.x).** What's in:
 
@@ -21,6 +21,8 @@ curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Shim/main/scripts/inst
 ```
 
 macOS (Apple silicon): the `.dmg` from the [latest release](https://github.com/TheRoben-Dev/Shim/releases/latest); right-click → Open the first time.
+
+Windows 10/11 (x86_64): the `-setup.exe` from the [latest release](https://github.com/TheRoben-Dev/Shim/releases/latest) installs for your user, without admin rights. For a portable copy, unzip `shim-*-windows-x86_64.zip` into a folder you can write to. Shim isn't code-signed, so SmartScreen may stop it the first time: **More info → Run anyway**.
 
 Every push to `main` publishes a release `v0.1.N`. Installed copies check GitHub on start and every 30 minutes, install the new build in place and offer a restart (Settings → Updates to turn that off). Source builds and package-manager installs don't update themselves.
 
@@ -57,7 +59,7 @@ You can also run it from inside the app (**PERF TEST** tab, then **COPY REPORT**
 shim --perf-test --render gpu --tris 200000 --seconds 8 --out ./reports
 ```
 
-Exit code 0 is PASS or WARN, 2 is FAIL. Reports are also kept in `~/.local/share/dev.shim.Shim/perf/`.
+Exit code 0 is PASS or WARN, 2 is FAIL. Reports are also kept in `~/.local/share/dev.shim.Shim/perf/` (`%APPDATA%\dev.shim.Shim\perf\` on Windows).
 
 **What the verdict means**
 
@@ -81,6 +83,8 @@ pnpm check && pnpm test # svelte-check, vitest
 cargo test --workspace  # core + app
 ```
 
+Windows build deps: Visual Studio Build Tools with the C++ workload, CMake and Git. CI tests, installs, starts and uninstalls every Windows build (`scripts/windows-smoke.ps1`).
+
 Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf`. Arch: `webkit2gtk-4.1 gtk3 base-devel`.
 
 ## Layout
@@ -91,7 +95,7 @@ Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-de
 | `app/` | The Tauri 2 app: commands, settings, Linux render modes, the `--perf-test` runner. |
 | `ui/` | Svelte 5 interface and the three.js viewport. |
 | `scripts/perf-test.sh` | Runs the performance test in each render mode and collects the reports. |
-| `packaging/` | Arch PKGBUILD and the desktop entry. |
+| `packaging/` | Arch PKGBUILD, the desktop entry, and Windows installer and build settings. |
 
 **Document model.** A document is an ordered list of features (primitive, transform, join/cut/intersect, suppressed). Every change is an `Edit`; applying one returns its inverse, and the history stores those pairs, never document copies. Dragging a field folds into one undo step until release. It will be saved as JSON inside the 3MF from week 5.
 

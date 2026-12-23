@@ -1,0 +1,2 @@
+# Same line endings on every platform (Windows runners check out CRLF otherwise).
+* text=auto eol=lf
