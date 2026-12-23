@@ -162,6 +162,8 @@ jobs:
           cat > notes.md <<NOTES
           Test build from main at ${GITHUB_SHA::7}. Installed copies update themselves.
 
+          Files that contain a directly edited shape (added 23 December 2026) don't open in builds from before then, so update every computer you use them on.
+
           Linux (CachyOS/Arch and others, x86_64), installs into ~/.local and uses your system WebKitGTK:
 
               curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install.sh | bash
