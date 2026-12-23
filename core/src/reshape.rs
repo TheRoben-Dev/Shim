@@ -626,8 +626,8 @@ mod tests {
             let tr = Transform { position: [90.0, 90.0, 20.0], rotation: [30.0, 45.0, 70.0], mirror };
             let f = feature(FeatureKind::Box { size: [20.0, 10.0, 5.0] }, tr);
             let t = topology(&f).unwrap();
-            for i in 0..6 {
-                let (n, c) = (t.faces[i].normal, t.faces[i].center);
+            for (i, face) in t.faces.iter().enumerate() {
+                let (n, c) = (face.normal, face.center);
                 let (k, tr2) = reshape(&f, &ShapeOp::Offset { faces: vec![i], distance: 2.0 }).unwrap();
                 assert!(matches!(k, FeatureKind::Box { .. }), "{k:?}");
                 let after = topology(&feature(k, tr2)).unwrap();
