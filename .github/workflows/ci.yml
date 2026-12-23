@@ -155,7 +155,10 @@ jobs:
       - name: Install and start it (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: scripts/windows-smoke.ps1 -Out out -Demo demo.3mf -Screenshot shim-windows.png
+        # The screenshot goes into the release too: a quick look at the build without a Windows PC.
+        run: |
+          scripts/windows-smoke.ps1 -Out out -Demo demo.3mf -Screenshot shim-windows.png
+          Copy-Item shim-windows.png "out/shim-$env:VERSION-windows-screenshot.png"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         with:
