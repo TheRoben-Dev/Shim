@@ -124,6 +124,7 @@ jobs:
           cargo run --release -p shim-core --example demo_doc -- demo.3mf
       # The app reports and compares this version (tauri.conf reads package.json).
       - name: Stamp version
+        shell: bash
         run: npm pkg set version="$VERSION"
       - name: Build
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
