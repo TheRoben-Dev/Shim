@@ -148,7 +148,7 @@ jobs:
             7z a -tzip "out/$d.zip" "$d"
             cp target/release/bundle/nsis/*-setup.exe out/
           else
-            tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
+            COPYFILE_DISABLE=1 tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
             cp target/release/bundle/dmg/*.dmg out/
           fi
           ls -la out
@@ -162,6 +162,29 @@ jobs:
           name: shim-windows-screenshot
           path: shim-windows.png
           if-no-files-found: ignore
+      # Without a sealed bundle signature macOS calls a downloaded app "damaged" and won't open it.
+      # Checks the files people download, not the build folder.
+      - name: Check macOS signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          check() {
+            codesign --verify --deep --strict --verbose=2 "$1"
+            codesign -d --verbose=2 "$1" 2>&1 | tee sig.txt
+            grep -q '^Identifier=dev.shim.Shim$' sig.txt
+            grep -q '^Sealed Resources version=2' sig.txt
+          }
+          mkdir -p "$RUNNER_TEMP/tar" "$RUNNER_TEMP/dmg"
+          tar -C "$RUNNER_TEMP/tar" -xzf out/*.app.tar.gz
+          check "$RUNNER_TEMP/tar/Shim.app"
+          hdiutil attach out/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          check "$RUNNER_TEMP/dmg/Shim.app"
+          hdiutil detach "$RUNNER_TEMP/dmg" || hdiutil detach -force "$RUNNER_TEMP/dmg"
+          # And it starts: still running after a few seconds.
+          "$RUNNER_TEMP/tar/Shim.app/Contents/MacOS/shim" & pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
           name: shim-${{ matrix.name }}
@@ -181,7 +204,12 @@ jobs:
 
               curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/install.sh | bash
 
-          macOS (Apple silicon): open the .dmg, drag Shim to Applications, then right-click → Open the first time (unsigned).
+          macOS (Apple silicon): open the .dmg, drag Shim to Applications, then run this once (the app is not notarized by Apple, so macOS blocks a downloaded copy):
+
+              xattr -dr com.apple.quarantine /Applications/Shim.app
+              open /Applications/Shim.app
+
+          Or without Terminal: try to open it, click Done, then System Settings → Privacy & Security → Open Anyway.
 
           Windows 10/11 (x86_64): run the -setup.exe (no admin needed), or unzip the windows-x86_64.zip and start shim.exe. It isn't code-signed, so SmartScreen may stop it the first time: More info → Run anyway.
           NOTES
