@@ -3,7 +3,7 @@
  * Rust core, which answers with the new state; the UI never edits the
  * document itself. Meshes are fetched as raw bytes after each change.
  */
-import { api, errorText, type DocState, type Edit, type Face, type Feature, type FeatureKind, type Mode, type Op } from "../api";
+import { api, errorText, type DocState, type Edit, type Feature, type FeatureKind, type Mode, type Op, type ShapeOp, type Topology } from "../api";
 import { decodeMesh, type Part } from "../mesh";
 import { BED } from "../viewport/viewport";
 
@@ -12,11 +12,15 @@ class DocStore {
   selected = $state<number | null>(null);
   error = $state<string | null>(null);
   parts = $state.raw<Part[]>([]);
+  /** Corners, edges and faces per feature; only kept up to date while `wantTopology`. */
+  topology = $state.raw<Topology[]>([]);
+  #wantTopology = false;
   /** Milliseconds the last mesh round trip took (evaluate + IPC + decode). */
   meshMs = $state(0);
 
   #meshBusy = false;
   #meshAgain = false;
+  #meshDone: Promise<void> = Promise.resolve();
   #errorTimer: ReturnType<typeof setTimeout> | undefined;
 
   get doc() {
@@ -48,24 +52,46 @@ class DocStore {
     }
   }
 
+  /** Shows a message for a few seconds. */
+  fail(e: unknown) {
+    this.#fail(e);
+  }
+
   #fail(e: unknown) {
     this.error = errorText(e);
     clearTimeout(this.#errorTimer);
     this.#errorTimer = setTimeout(() => (this.error = null), 5000);
   }
 
+  /** Edit mode needs the parts of every feature; the rest of the app doesn't. */
+  setWantTopology(on: boolean) {
+    if (on === this.#wantTopology) return Promise.resolve();
+    this.#wantTopology = on;
+    if (!on) this.topology = [];
+    return on ? this.refreshMesh() : Promise.resolve();
+  }
+
+  /** Resolves once the viewport's meshes match the document. */
+  refreshMesh(): Promise<void> {
+    if (this.#meshBusy) this.#meshAgain = true;
+    else this.#meshDone = this.#fetchMesh();
+    return this.#meshDone;
+  }
+
+  settled() {
+    return this.#meshDone;
+  }
+
   /** Coalesces: while a fetch runs, later changes cause one more fetch. */
-  async refreshMesh() {
-    if (this.#meshBusy) {
-      this.#meshAgain = true;
-      return;
-    }
+  async #fetchMesh() {
     this.#meshBusy = true;
     try {
       do {
         this.#meshAgain = false;
         const t0 = performance.now();
-        this.parts = decodeMesh(await api.docMesh());
+        const [mesh, topology] = await Promise.all([api.docMesh(), this.#wantTopology ? api.docTopology() : []]);
+        this.parts = decodeMesh(mesh);
+        this.topology = this.#wantTopology ? topology : [];
         this.meshMs = performance.now() - t0;
       } while (this.#meshAgain);
     } catch (e) {
@@ -77,6 +103,40 @@ class DocStore {
 
   apply(label: string, edits: Edit[], mergeKey?: string) {
     return this.#take(api.docApply(label, edits, mergeKey));
+  }
+
+  /** A direct edit of a feature; calls with the same key are one drag and one undo step. */
+  reshape(label: string, id: number, op: ShapeOp, mergeKey?: string) {
+    return this.#take(api.docReshape(label, id, op, mergeKey));
+  }
+
+  /** Bakes everything into one editable shape per body. */
+  async merge() {
+    await this.#take(api.docMerge());
+    this.selected = this.doc?.features[0]?.id ?? null;
+  }
+
+  async duplicate(id: number) {
+    const i = this.doc?.features.findIndex((f) => f.id === id) ?? -1;
+    const f = this.doc?.features[i];
+    if (!f) return;
+    const before = new Set(this.doc?.features.map((x) => x.id));
+    const p = f.transform.position;
+    const transform = { ...f.transform, position: [p[0] + 10, p[1] + 10, p[2]] as [number, number, number] };
+    await this.apply(`Duplicate ${f.name}`, [{ type: "add", kind: f.kind, op: f.op, transform, index: i + 1 }]);
+    const made = this.doc?.features.find((x) => !before.has(x.id));
+    if (!made) return;
+    if (f.pattern) await this.apply(`Duplicate ${f.name}`, [{ type: "setPattern", id: made.id, pattern: f.pattern }]);
+    this.selected = made.id;
+  }
+
+  /** Makes a feature cut the rest of the part (or solid again). A cut only reaches what is before it, so it goes last. */
+  subtract(id: number, on: boolean) {
+    const f = this.doc?.features.find((x) => x.id === id);
+    if (!f || !this.doc) return;
+    const edits: Edit[] = [{ type: "setOp", id, op: on ? "cut" : "join" }];
+    if (on) edits.push({ type: "reorder", id, index: this.doc.features.length - 1 });
+    return this.apply(on ? `Subtract ${f.name}` : `Make ${f.name} solid`, edits);
   }
 
   /** End of a drag or typing burst: the next edit is a new undo step. */
@@ -204,77 +264,6 @@ class DocStore {
       }
     }
     void this.#pumpDrag();
-  }
-
-  #push: { face: Face | null; id: number | null; busy: boolean; next: number | null; done: boolean; ready: Promise<void> } | null = null;
-
-  /**
-   * Push/pull gesture. On start the face outline is fetched; once the drag passes a step a
-   * feature is added, then its distance (and join/cut) follows the pointer. One undo step.
-   */
-  pushPull(phase: "start" | "move" | "end", body: number, tri: number, distance: number, step: number) {
-    if (phase === "start") {
-      const g = { face: null as Face | null, id: null as number | null, busy: false, next: null as number | null, done: false, ready: Promise.resolve() };
-      g.ready = api
-        .docFaceAt(body, tri)
-        .then((f) => {
-          g.face = f;
-          if (!f) this.#fail("Only flat faces can be pushed or pulled");
-        })
-        .catch((e) => this.#fail(e));
-      this.#push = g;
-      return;
-    }
-    const g = this.#push;
-    if (!g) return;
-    if (phase === "end") g.done = true;
-    else {
-      const s = step > 0 ? step : 0.1;
-      g.next = Math.round(distance / s) * s;
-    }
-    void g.ready.then(() => this.#pumpPush(g));
-  }
-
-  async #pumpPush(g: NonNullable<DocStore["push"]>) {
-    if (g.busy || !g.face) return;
-    if (g.next === null || Math.abs(g.next) < 0.01) {
-      g.next = null;
-      if (g.done) {
-        if (g.id !== null) {
-          this.seal();
-          this.selected = g.id;
-        }
-        if (this.#push === g) this.#push = null;
-      }
-      return;
-    }
-    const d = Math.round(g.next * 1000) / 1000;
-    g.next = null;
-    g.busy = true;
-    try {
-      const op: Op = d < 0 ? "cut" : "join";
-      if (g.id === null) {
-        const before = new Set(this.doc?.features.map((f) => f.id));
-        const kind: FeatureKind = { type: "extrude", profile: g.face.profile, distance: d };
-        const transform = { position: g.face.position, rotation: g.face.rotation };
-        await this.apply(d < 0 ? "Push face" : "Pull face", [{ type: "add", kind, op, transform }], "pushpull");
-        g.id = this.doc?.features.find((f) => !before.has(f.id))?.id ?? null;
-      } else {
-        const f = this.doc?.features.find((x) => x.id === g.id);
-        if (f && f.kind.type === "extrude" && f.kind.distance !== d) {
-          const edits: Edit[] = [{ type: "setKind", id: f.id, kind: { ...f.kind, distance: d } }];
-          if (f.op !== op) edits.push({ type: "setOp", id: f.id, op });
-          await this.apply(d < 0 ? "Push face" : "Pull face", edits, "pushpull");
-        }
-      }
-    } finally {
-      g.busy = false;
-    }
-    void this.#pumpPush(g);
-  }
-
-  get push() {
-    return this.#push;
   }
 
   mirror(id: number, axis: 0 | 1 | 2) {

@@ -11,11 +11,13 @@
     step?: number;
     /** Decimals shown. */
     digits?: number;
+    /** In a row with others: only as wide as it needs to be. */
+    compact?: boolean;
     onInput: (v: number) => void;
     onEnd: () => void;
   }
 
-  let { label, value, unit = "mm", min = -10000, max = 10000, step = 1, digits = 2, onInput, onEnd }: Props = $props();
+  let { label, value, unit = "mm", min = -10000, max = 10000, step = 1, digits = 2, compact = false, onInput, onEnd }: Props = $props();
 
   let text = $state("");
   let focused = $state(false);
@@ -54,7 +56,7 @@
   }
 </script>
 
-<label class="mm">
+<label class="mm" class:compact>
   <span class="name" role="presentation" title="Drag to change (Shift: fine)" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>{label}</span>
   <input
     class="input"
@@ -95,6 +97,10 @@
     grid-template-columns: 78px 1fr 28px;
     align-items: center;
     gap: var(--sp-3);
+  }
+  .mm.compact {
+    grid-template-columns: auto 58px auto;
+    gap: var(--sp-2);
   }
   .name {
     font-family: var(--font-display);

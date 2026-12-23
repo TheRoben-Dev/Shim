@@ -65,7 +65,7 @@
 
 <Panel title={f ? f.name.toUpperCase() : "INSPECTOR"} prefix=">" fill>
   {#if !f}
-    <p class="muted small">Select a feature in the list or click it in the viewport.</p>
+    <p class="muted small">Select a feature in the list or click it in the viewport. Double-click it to drag its faces, edges and corners.</p>
     <p class="muted small">Drag a field's label to scrub its value; arrow keys step by 1 (Shift 10, Alt 0.1).</p>
   {:else}
     <div class="group">
@@ -133,6 +133,8 @@
         {@const k = f.kind}
         <MmField label="Scale" unit="%" digits={1} min={1} max={10000} value={k.scale * 100} onInput={(v) => setKind(f, "Scale", { ...k, scale: v / 100 }, "scale")} onEnd={end} />
         <p class="muted small">Imported from {k.source}. Move, rotate and scale it, or add holes and shapes to it.</p>
+      {:else if f.kind.type === "shape"}
+        <p class="muted small">Edited directly. Double-click it in the viewport to change its faces, edges and corners; SCALE (S) changes its size.</p>
       {:else if f.kind.type === "extrude"}
         {@const k = f.kind}
         <MmField
