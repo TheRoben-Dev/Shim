@@ -81,6 +81,9 @@ jobs:
             os: macos-26-intel
             target: aarch64-apple-darwin
             bundles: app,dmg
+          - name: windows-x86_64
+            os: windows-latest
+            bundles: nsis
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -107,8 +110,26 @@ jobs:
         with:
           key: ${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Rust and Manifold's C++ both link the C++ runtime statically, so Shim runs on a
+      # Windows without the Visual C++ Redistributable (the smoke test checks that).
+      - name: Set up static C++ runtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+          echo "CMAKE_TOOLCHAIN_FILE=${GITHUB_WORKSPACE//\\//}/packaging/windows/static-crt.cmake" >> "$GITHUB_ENV"
+      # The Linux checks don't compile the Windows-only code. Tests run on release
+      # dependencies, which the build below reuses.
+      - name: Test on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pnpm build
+          cargo test --workspace --release
+          cargo run --release -p shim-core --example demo_doc -- demo.3mf
       # The app reports and compares this version (tauri.conf reads package.json).
       - name: Stamp version
+        shell: bash
         run: npm pkg set version="$VERSION"
       # manifold3d-sys builds its C++ for the host unless CMake is told otherwise.
       - name: Target Apple silicon in CMake
@@ -128,11 +149,31 @@ jobs:
             cp app/icons/128x128@2x.png "$d/shim.png"
             tar czf "out/$d.tar.gz" "$d"
             cp target/release/bundle/appimage/*.AppImage out/
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            # The zip is the portable copy, and what the self-updater downloads.
+            d="shim-$VERSION-windows-x86_64"
+            mkdir -p "$d"
+            cp target/release/shim.exe LICENSE "$d/"
+            7z a -tzip "out/$d.zip" "$d"
+            cp target/release/bundle/nsis/*-setup.exe out/
           else
             COPYFILE_DISABLE=1 tar -C target/${{ matrix.target }}/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
             cp target/${{ matrix.target }}/release/bundle/dmg/*.dmg out/
           fi
           ls -la out
+      - name: Install and start it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # The screenshot goes into the release too: a quick look at the build without a Windows PC.
+        run: |
+          scripts/windows-smoke.ps1 -Out out -Demo demo.3mf -Screenshot shim-windows.png
+          Copy-Item shim-windows.png "out/shim-$env:VERSION-windows-screenshot.png"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: shim-windows-screenshot
+          path: shim-windows.png
+          if-no-files-found: ignore
       # Without a sealed bundle signature macOS calls a downloaded app "damaged" and won't open it.
       # Checks the files people download, not the build folder.
       - name: Check macOS signature
@@ -157,7 +198,7 @@ jobs:
           name: shim-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
-      # Each platform publishes its own files, so a slow or stuck macOS runner never holds back Linux.
+      # Each platform publishes its own files, so a slow or stuck runner never holds back the others.
       - name: Publish test build
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         shell: bash
@@ -179,6 +220,8 @@ jobs:
               open /Applications/Shim.app
 
           Or without Terminal: try to open it, click Done, then System Settings → Privacy & Security → Open Anyway.
+
+          Windows 10/11 (x86_64): run the -setup.exe (no admin needed), or unzip the windows-x86_64.zip and start shim.exe. It isn't code-signed, so SmartScreen may stop it the first time: More info → Run anyway.
           NOTES
           for i in 1 2 3; do
             gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break

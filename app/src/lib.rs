@@ -28,9 +28,25 @@ Usage: shim [options] [part.3mf | mesh.stl]
 
 /// Where settings and reports live: `~/.local/share/dev.shim.Shim` on Linux,
 /// `~/Library/Application Support/dev.shim.Shim` on macOS (Tauri's
-/// app data folder for this identifier).
+/// app data folder for this identifier), `%APPDATA%\\dev.shim.Shim` on Windows.
 pub fn data_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|d| d.join(IDENTIFIER))
+}
+
+/// Release builds on Windows have no console of their own. Borrow the one Shim
+/// was started from, so `--help` and `--perf-test` print there like elsewhere.
+pub fn attach_console() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn AttachConsole(process_id: u32) -> i32;
+        }
+        const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+        // SAFETY: plain Win32 call without pointers. Fails harmlessly when there
+        // is no parent console (started from Explorer) or one is already attached.
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

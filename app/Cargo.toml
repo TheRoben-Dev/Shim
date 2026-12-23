@@ -27,4 +27,8 @@ ureq = { version = "3", features = ["json", "platform-verifier"] }
 sha2 = "0.10"
 flate2 = "1"
 tar = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri-plugin-dialog = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

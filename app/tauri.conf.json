@@ -22,7 +22,8 @@
         "minHeight": 640,
         "backgroundColor": "#0A0A0B",
         "center": true,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "browserAcceleratorKeys": false
       }
     ],
     "security": {
@@ -42,12 +43,15 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm", "appimage", "dmg", "app"],
+    "targets": ["deb", "rpm", "appimage", "dmg", "app", "nsis"],
     "category": "GraphicsAndDesign",
     "shortDescription": "CAD for the small things you print",
     "longDescription": "Offline desktop modeller for boxes, brackets, spacers and clips, with millimetre precision and print checks built in.",
     "copyright": "© 2026 TheRoben",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
+    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" },
+    "windows": {
+      "nsis": { "installMode": "currentUser", "installerHooks": "../packaging/windows/hooks.nsh" }
+    }
   }
 }

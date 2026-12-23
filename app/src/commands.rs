@@ -23,10 +23,11 @@ pub struct AppInfo {
     pub kernel: Option<String>,
     pub desktop: Option<String>,
     pub session_type: Option<String>,
-    /// The system WebKitGTK package and version (Linux), best effort.
+    /// The system WebKitGTK package and version (Linux) or the WebView2 version (Windows), best effort.
     pub webkit: Option<String>,
     pub nvidia_driver: Option<String>,
-    /// GPUs the kernel drives (Linux sysfs): "AMD 0x744c (amdgpu)". WebKit
+    /// GPUs the kernel drives (Linux sysfs): "AMD 0x744c (amdgpu)", or the display
+    /// adapters Windows lists. WebKit
     /// masks the WebGL renderer string, so this is how the report names the GPU.
     pub gpus: Vec<String>,
     /// The OpenGL renderer from `glxinfo -B`, when mesa-utils is installed.
@@ -49,6 +50,9 @@ fn os_release_name() -> Option<String> {
 }
 
 fn webkit_version() -> Option<String> {
+    if cfg!(windows) {
+        return tauri::webview_version().ok();
+    }
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -100,10 +104,72 @@ fn glx_renderer() -> Option<String> {
     out.lines().find_map(|l| l.trim().strip_prefix("OpenGL renderer string:")).map(|s| s.trim().to_string())
 }
 
+/// "Windows 11 Pro 24H2" and the build number. The registry still says
+/// "Windows 10" on 11, so the build number decides (22000 is the first 11).
+#[cfg(windows)]
+fn windows_version() -> Option<(String, String)> {
+    let k = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .ok()?;
+    let text = |n: &str| k.get_value::<String, _>(n).ok();
+    let build = text("CurrentBuildNumber")?;
+    let mut name = text("ProductName")?;
+    if build.parse::<u32>().is_ok_and(|b| b >= 22_000) {
+        name = name.replace("Windows 10", "Windows 11");
+    }
+    if let Some(v) = text("DisplayVersion") {
+        name = format!("{name} {v}");
+    }
+    let build = match k.get_value::<u32, _>("UBR") {
+        Ok(ubr) => format!("{build}.{ubr}"),
+        Err(_) => build,
+    };
+    Some((name, build))
+}
+
+/// Display adapters with their driver versions, from the display device class.
+#[cfg(windows)]
+fn windows_gpus() -> Vec<String> {
+    let Ok(class) = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")
+    else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = class
+        .enum_keys()
+        .flatten()
+        .filter(|k| k.bytes().all(|b| b.is_ascii_digit()))
+        .filter_map(|k| {
+            let k = class.open_subkey(k).ok()?;
+            let name: String = k.get_value("DriverDesc").ok()?;
+            Some(match k.get_value::<String, _>("DriverVersion") {
+                Ok(v) => format!("{name} (driver {v})"),
+                Err(_) => name,
+            })
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(not(windows))]
+fn windows_version() -> Option<(String, String)> {
+    None
+}
+
+#[cfg(not(windows))]
+fn windows_gpus() -> Vec<String> {
+    Vec::new()
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let os_name = if cfg!(target_os = "macos") {
+    let windows = windows_version();
+    let os_name = if let Some((name, _)) = &windows {
+        Some(name.clone())
+    } else if cfg!(target_os = "macos") {
         run("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
     } else {
         os_release_name()
@@ -117,14 +183,17 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         os_name,
-        kernel: std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s| s.trim().to_string()),
+        kernel: std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .or(windows.map(|(_, build)| build)),
         desktop,
         session_type: env("XDG_SESSION_TYPE"),
         webkit: webkit_version(),
         nvidia_driver: std::fs::read_to_string("/proc/driver/nvidia/version")
             .ok()
             .and_then(|s| s.lines().next().map(|l| l.trim().to_string())),
-        gpus: if cfg!(target_os = "linux") { drm_gpus() } else { Vec::new() },
+        gpus: if cfg!(target_os = "linux") { drm_gpus() } else { windows_gpus() },
         gl_renderer: if cfg!(target_os = "linux") { glx_renderer() } else { None },
         appimage: std::env::var_os("APPIMAGE").is_some(),
         data_dir: crate::data_dir().map(|d| d.display().to_string()),
