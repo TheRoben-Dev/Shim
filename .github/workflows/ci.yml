@@ -75,8 +75,11 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-22.04
             bundles: appimage
+          # Cross-built on an Intel Mac: GitHub often has no free Apple silicon runner and
+          # drops the job after 15 minutes, which leaves the release without macOS files.
           - name: macos-aarch64
-            os: macos-latest
+            os: macos-26-intel
+            target: aarch64-apple-darwin
             bundles: app,dmg
           - name: windows-x86_64
             os: windows-latest
@@ -101,6 +104,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.name }}
@@ -126,8 +131,12 @@ jobs:
       - name: Stamp version
         shell: bash
         run: npm pkg set version="$VERSION"
+      # manifold3d-sys builds its C++ for the host unless CMake is told otherwise.
+      - name: Target Apple silicon in CMake
+        if: runner.os == 'macOS'
+        run: echo "CMAKE_OSX_ARCHITECTURES=arm64" >> "$GITHUB_ENV"
       - name: Build
-        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+        run: pnpm tauri build --bundles ${{ matrix.bundles }} ${{ matrix.target && format('--target {0}', matrix.target) }}
       - name: Collect
         shell: bash
         run: |
@@ -148,8 +157,8 @@ jobs:
             7z a -tzip "out/$d.zip" "$d"
             cp target/release/bundle/nsis/*-setup.exe out/
           else
-            COPYFILE_DISABLE=1 tar -C target/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
-            cp target/release/bundle/dmg/*.dmg out/
+            COPYFILE_DISABLE=1 tar -C target/${{ matrix.target }}/release/bundle/macos -czf "out/Shim-$VERSION-macos-aarch64.app.tar.gz" Shim.app
+            cp target/${{ matrix.target }}/release/bundle/dmg/*.dmg out/
           fi
           ls -la out
       - name: Install and start it (Windows)
@@ -176,6 +185,7 @@ jobs:
             codesign -d --verbose=2 "$1" 2>&1 | tee sig.txt
             grep -q '^Identifier=dev.shim.Shim$' sig.txt
             grep -q '^Sealed Resources version=2' sig.txt
+            [[ "$(lipo -archs "$1/Contents/MacOS/shim")" == arm64 ]]
           }
           mkdir -p "$RUNNER_TEMP/tar" "$RUNNER_TEMP/dmg"
           tar -C "$RUNNER_TEMP/tar" -xzf out/*.app.tar.gz
@@ -183,11 +193,6 @@ jobs:
           hdiutil attach out/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
           check "$RUNNER_TEMP/dmg/Shim.app"
           hdiutil detach "$RUNNER_TEMP/dmg" || hdiutil detach -force "$RUNNER_TEMP/dmg"
-          # And it starts: still running after a few seconds.
-          "$RUNNER_TEMP/tar/Shim.app/Contents/MacOS/shim" & pid=$!
-          sleep 8
-          kill -0 "$pid"
-          kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
           name: shim-${{ matrix.name }}
