@@ -18,10 +18,7 @@ importers:
         specifier: ^0.187.0
         version: 0.187.0
     devDependencies:
-      '@fontsource/jetbrains-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@fontsource/rajdhani':
+      '@fontsource-variable/nunito':
         specifier: ^5.3.1
         version: 5.3.1
       '@sveltejs/vite-plugin-svelte':
@@ -72,11 +69,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fontsource/jetbrains-mono@5.3.1':
-    resolution: {integrity: sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ==}
-
-  '@fontsource/rajdhani@5.3.1':
-    resolution: {integrity: sha512-2rE8x/2ITnmSPlzmSC050mY7E3D/JYxKtNwKHj1BsMemLa7XpNnJEZz0Bf/KxYIIU2NOfuimKArutW3NePeHyw==}
+  '@fontsource-variable/nunito@5.3.1':
+    resolution: {integrity: sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -782,9 +776,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fontsource/jetbrains-mono@5.3.1': {}
-
-  '@fontsource/rajdhani@5.3.1': {}
+  '@fontsource-variable/nunito@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

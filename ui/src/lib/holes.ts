@@ -8,9 +8,9 @@ export type Fit = "tight" | "normal" | "loose";
 export type HeadType = HoleHead["type"];
 
 export const FITS: { id: Fit; label: string; hint: string }[] = [
-  { id: "tight", label: "TIGHT", hint: "Press fit, may need a drill" },
-  { id: "normal", label: "NORMAL", hint: "Slides in by hand" },
-  { id: "loose", label: "LOOSE", hint: "Clear play, for worn or wide nozzles" },
+  { id: "tight", label: "Tight", hint: "Press fit, may need a drill" },
+  { id: "normal", label: "Normal", hint: "Slides in by hand" },
+  { id: "loose", label: "Loose", hint: "Clear play, for worn or wide nozzles" },
 ];
 
 /** Added to every diameter (and nut width), mm. */

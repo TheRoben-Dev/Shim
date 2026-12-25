@@ -1,37 +1,9 @@
 <script lang="ts">
-  import Panel from "./Panel.svelte";
+  import Icon from "./Icon.svelte";
+  import ShapePicture from "./ShapePicture.svelte";
   import { docStore } from "../stores/doc.svelte";
-  import type { Feature, FeatureKind } from "../api";
-  import { BED } from "../viewport/viewport";
-  import { settings } from "../stores/settings.svelte";
-  import { HARDWARE, HARDWARE_GROUPS, SCREWS, holeFor } from "../holes";
-  import { TEMPLATES, specOf, templateKind } from "../templates";
-
-  async function addTemplate(e: Event & { currentTarget: HTMLSelectElement }) {
-    const t = TEMPLATES.find((x) => x.name === e.currentTarget.value);
-    e.currentTarget.value = "";
-    if (!t) return;
-    await docStore.add(templateKind(t, settings.value.fit), [0, 0, 0]);
-    if (docStore.selected !== null) await docStore.arrange(docStore.selected, "center");
-  }
-
-  function addHardware(e: Event & { currentTarget: HTMLSelectElement }) {
-    const h = HARDWARE.find((x) => x.name === e.currentTarget.value);
-    e.currentTarget.value = "";
-    if (h) void docStore.addHole(h.kind(settings.value.fit), h.name);
-  }
-
-  const cx = BED.x / 2;
-  const cy = BED.y / 2;
-  const PRIMITIVES: { label: string; kind: FeatureKind; at: [number, number, number] }[] = [
-    { label: "Box", kind: { type: "box", size: [20, 20, 20] }, at: [cx - 10, cy - 10, 0] },
-    { label: "Cylinder", kind: { type: "cylinder", radius: 10, height: 20, segments: 64 }, at: [cx, cy, 0] },
-    { label: "Sphere", kind: { type: "sphere", radius: 10, segments: 48 }, at: [cx, cy, 10] },
-    { label: "Cone", kind: { type: "cone", radiusBottom: 10, radiusTop: 0, height: 20, segments: 64 }, at: [cx, cy, 0] },
-    { label: "Wedge", kind: { type: "wedge", size: [20, 20, 10] }, at: [cx - 10, cy - 10, 0] },
-    { label: "Text", kind: { type: "text", text: "Shim", size: 10, height: 2, font: "sans", align: "center" }, at: [cx, cy, 0] },
-    { label: "Tube", kind: { type: "tube", outerRadius: 10, innerRadius: 6, height: 20, segments: 64 }, at: [cx, cy, 0] },
-  ];
+  import type { Feature } from "../api";
+  import { specOf } from "../templates";
 
   const features = $derived(docStore.doc?.features ?? []);
   const advanced = $derived(docStore.mode === "advanced");
@@ -78,170 +50,182 @@
   }
 </script>
 
-<Panel title="FEATURES" count={features.length} fill>
-  <div class="add">
-    {#each PRIMITIVES as p (p.label)}
-      <button type="button" class="btn ghost tiny" onclick={() => void docStore.add(p.kind, p.at)}>+ {p.label}</button>
-    {/each}
-    <button
-      type="button"
-      class="btn ghost tiny"
-      title="Screw hole on top of the selected part (M3 by default)"
-      onclick={() => void docStore.addHole(holeFor(SCREWS[2], "plain", settings.value.fit))}>+ Hole</button
-    >
-    <select class="input tiny template" aria-label="Add a template part" onchange={addTemplate}>
-      <option value="">+ Template…</option>
-      {#each TEMPLATES as t (t.name)}
-        <option value={t.name} title={t.hint}>{t.label}</option>
-      {/each}
-    </select>
-    {#if advanced}
-      <select class="input tiny hardware" aria-label="Add a pocket for hardware" title="Pocket for an insert, magnet, bearing or nut, on top of the selected part" onchange={addHardware}>
-        <option value="">+ Hardware…</option>
-        {#each HARDWARE_GROUPS as g (g)}
-          <optgroup label={g}>
-            {#each HARDWARE.filter((h) => h.group === g) as h (h.name)}
-              <option value={h.name}>{h.name}</option>
-            {/each}
-          </optgroup>
-        {/each}
-      </select>
-    {/if}
-  </div>
+<section class="card list" aria-label="Your shapes">
+  <h2>Your shapes{#if features.length}<span class="count">{features.length}</span>{/if}</h2>
   {#if features.length === 0}
-    <p class="muted small empty">Add a shape or pick a template to start.</p>
+    <div class="empty">
+      <p class="muted">Nothing on the plate yet. Pick a shape above and it lands in the middle.</p>
+    </div>
   {:else}
-    <ol class="list">
+    <ol>
       {#each features as f, i (f.id)}
         <li class:on={docStore.selected === f.id} class:off={f.suppressed}>
-          <button type="button" class="row" onclick={() => (docStore.selected = f.id)} ondblclick={() => (renaming = f.id)}>
-            <span class="idx">{String(i + 1).padStart(2, "0")}</span>
-            {#if renaming === f.id}
-              <input
-                class="input tiny"
-                value={f.name}
-                use:focusSelect
-                onclick={(e) => e.stopPropagation()}
-                onblur={(e) => rename(f, e.currentTarget.value)}
-                onkeydown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                  if (e.key === "Escape") renaming = null;
-                }}
-              />
-            {:else}
-              <span class="name cell-clip">{f.name}</span>
-            {/if}
-            <span class="meta cell-clip">{#if f.op === "cut"}<span class="hole">hole</span> · {:else if f.op !== "join"}{f.op} · {/if}{summary(f)}</span>
+          <button type="button" class="row" title="Double-click to rename" onclick={() => (docStore.selected = f.id)} ondblclick={() => (renaming = f.id)}>
+            <span class="pic"><ShapePicture name={f.kind.type === "template" ? f.kind.part.name : f.kind.type} cut={f.op === "cut" && f.kind.type !== "hole"} /></span>
+            <span class="text">
+              {#if renaming === f.id}
+                <input
+                  class="input"
+                  value={f.name}
+                  use:focusSelect
+                  onclick={(e) => e.stopPropagation()}
+                  onblur={(e) => rename(f, e.currentTarget.value)}
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") renaming = null;
+                  }}
+                />
+              {:else}
+                <span class="name clip">{f.name}</span>
+              {/if}
+              <span class="meta clip">{#if f.op === "cut" && f.kind.type !== "hole"}<span class="cut">cuts</span>{" · "}{:else if f.op === "intersect"}{"overlap · "}{:else if f.op === "new"}{"separate · "}{/if}{summary(f)}</span>
+            </span>
           </button>
           <span class="tools">
             {#if advanced}
-              <button type="button" class="icon" title="Move up" disabled={i === 0} onclick={() => void docStore.apply(`Move ${f.name}`, [{ type: "reorder", id: f.id, index: i - 1 }])}>↑</button>
-              <button type="button" class="icon" title="Move down" disabled={i === features.length - 1} onclick={() => void docStore.apply(`Move ${f.name}`, [{ type: "reorder", id: f.id, index: i + 1 }])}>↓</button>
+              <button type="button" class="tool" aria-label="Move up" title="Move up" disabled={i === 0} onclick={() => void docStore.apply(`Move ${f.name}`, [{ type: "reorder", id: f.id, index: i - 1 }])}><Icon name="up" size={16} /></button>
+              <button type="button" class="tool" aria-label="Move down" title="Move down" disabled={i === features.length - 1} onclick={() => void docStore.apply(`Move ${f.name}`, [{ type: "reorder", id: f.id, index: i + 1 }])}><Icon name="down" size={16} /></button>
             {/if}
             <button
               type="button"
-              class="icon"
-              title={f.suppressed ? "Show" : "Hide (suppress)"}
+              class="tool"
+              class:stay={f.suppressed}
+              aria-label={f.suppressed ? "Show" : "Hide"}
+              title={f.suppressed ? "Show" : "Hide (leaves it out of the part)"}
               aria-pressed={f.suppressed}
               onclick={() => void docStore.apply(f.suppressed ? `Show ${f.name}` : `Hide ${f.name}`, [{ type: "setSuppressed", id: f.id, suppressed: !f.suppressed }])}
-              >{f.suppressed ? "○" : "●"}</button
-            >
-            <button type="button" class="icon del" title="Delete" onclick={() => void docStore.remove(f.id)}>×</button>
+            ><Icon name={f.suppressed ? "hidden" : "eye"} size={18} /></button>
+            <button type="button" class="tool del" aria-label="Delete" title="Delete" onclick={() => void docStore.remove(f.id)}><Icon name="trash" size={18} /></button>
           </span>
         </li>
       {/each}
     </ol>
   {/if}
-</Panel>
+</section>
 
 <style>
-  .add {
+  .list {
+    flex: 1 1 auto;
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-3);
-    margin-bottom: var(--sp-5);
+    flex-direction: column;
+    min-height: 150px;
+    padding: 14px 8px 8px;
+    overflow: hidden;
+  }
+  h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 8px 8px;
+    font-size: var(--fs-lg);
+    font-weight: 800;
+  }
+  .count {
+    color: var(--ink-2);
+    font-size: var(--fs-sm);
+    font-weight: 700;
   }
   .empty {
-    margin: var(--sp-4) 0 0;
-    line-height: 1.5;
+    padding: 0 8px;
   }
-  .list {
+  .empty p {
+    margin: 0;
+  }
+  ol {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
   }
   li {
+    position: relative;
     display: flex;
-    align-items: stretch;
-    border-left: 2px solid transparent;
-    background: var(--bg-2);
+    flex: none;
+    align-items: center;
+    border-radius: 14px;
+  }
+  li:hover {
+    background: var(--sunk);
   }
   li.on {
-    border-left-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+    background: var(--accent-soft);
   }
-  li.off .name,
-  li.off .meta {
+  li.off .pic,
+  li.off .text {
     opacity: 0.45;
-    text-decoration: line-through;
   }
   .row {
     flex: 1;
     min-width: 0;
-    display: grid;
-    grid-template-columns: 22px 1fr;
-    grid-template-rows: auto auto;
-    column-gap: var(--sp-3);
-    padding: 6px 4px 6px 8px;
-    border: 0;
-    background: none;
-    text-align: left;
-    cursor: pointer;
-  }
-  .idx {
-    grid-row: span 2;
-    color: var(--text-1);
-    font-size: var(--fs-xs);
-    padding-top: 2px;
-  }
-  li.on .idx {
-    color: var(--magenta);
-  }
-  .name {
-    color: var(--text-0);
-  }
-  .meta {
-    color: var(--text-1);
-    font-size: var(--fs-xs);
-  }
-  .hole {
-    color: var(--magenta);
-  }
-  .tools {
     display: flex;
     align-items: center;
-    padding-right: 4px;
-  }
-  .icon {
-    width: 22px;
-    height: 22px;
+    gap: 10px;
+    padding: 6px 8px;
     border: 0;
+    border-radius: 14px;
     background: none;
-    color: var(--text-1);
-    cursor: pointer;
-    font-size: 12px;
+    text-align: left;
   }
-  .icon:hover:not(:disabled) {
-    color: var(--text-0);
+  .pic {
+    flex: none;
+    width: 32px;
+    height: 30px;
   }
-  .icon.del:hover {
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+  .name {
+    font-weight: 700;
+  }
+  .meta {
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+  }
+  .cut {
+    color: var(--cut);
+    font-weight: 700;
+  }
+  .text .input {
+    width: 100%;
+  }
+  /* Row buttons show on the row being pointed at or worked on, so the list stays calm. */
+  .tools {
+    display: flex;
+    padding-right: 6px;
+  }
+  .tool {
+    display: none;
+    place-items: center;
+    width: 26px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--ink-2);
+  }
+  li:hover .tool,
+  li:focus-within .tool,
+  li.on .tool,
+  .tool.stay {
+    display: grid;
+  }
+  .tool:hover:not(:disabled) {
+    background: var(--card);
+    color: var(--ink);
+  }
+  .tool.del:hover {
     color: var(--danger);
   }
-  .icon:disabled {
+  .tool:disabled {
     opacity: 0.3;
-    cursor: default;
   }
 </style>

@@ -313,7 +313,7 @@ class EditStore implements EditorEvents {
   }
 
   #offerEditable() {
-    docStore.fail("This follows its own settings. Use MAKE EDITABLE to change its faces and edges directly.");
+    docStore.fail("This follows its own settings. Press Make editable to change its faces and edges directly.");
   }
 
   // ---- edit mode: pointer ------------------------------------------------
@@ -508,7 +508,7 @@ class EditStore implements EditorEvents {
         if (!now || now.faces.length < count) this.selection = null;
       });
     }
-    if (s.items.length > 1) return docStore.fail("Only flat faces can be extruded. Drag a round one with MOVE to change its size.");
+    if (s.items.length > 1) return docStore.fail("Only flat faces can be extruded. Drag a round one with Move to change its size.");
     const on = this.#editor?.triangleOn(t, s.items[0]);
     let face: Face | null = null;
     try {
@@ -639,7 +639,7 @@ class EditStore implements EditorEvents {
     }
     const t = this.topo(s.id);
     if (!t) return;
-    if (s.type === "face") return docStore.fail("A solid needs all its faces. Push the face in with EXTRUDE, or pick its edges to remove them.");
+    if (s.type === "face") return docStore.fail("A solid needs all its faces. Push the face in with Extrude, or pick its edges to remove them.");
     if (t.locked) return this.#offerEditable();
     const picked = s.type === "corner" ? t.edges.filter((e) => s.items.includes(e.a) || s.items.includes(e.b)) : s.items.map((i) => t.edges[i]);
     this.select(null);

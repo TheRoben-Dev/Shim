@@ -20,7 +20,7 @@
         "height": 900,
         "minWidth": 1000,
         "minHeight": 640,
-        "backgroundColor": "#0A0A0B",
+        "backgroundColor": "#DCEFE8",
         "center": true,
         "dragDropEnabled": false,
         "browserAcceleratorKeys": false

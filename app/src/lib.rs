@@ -10,6 +10,7 @@ mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use tauri::Manager;
 
 use platform::RenderMode;
 
@@ -108,6 +109,16 @@ pub fn run(args: Args) {
         .manage(update::Updater::default())
         .manage(files::start_state(args.open.as_deref(), args.perf))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // The window's own colour shows until the interface has drawn; the config has the light one.
+            if let Some(w) = app.get_webview_window("main") {
+                let theme = settings::settings_get().theme;
+                if theme == "dark" || (theme != "light" && matches!(w.theme(), Ok(tauri::Theme::Dark))) {
+                    let _ = w.set_background_color(Some(tauri::window::Color(0x14, 0x23, 0x1F, 0xFF)));
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::app_exit,

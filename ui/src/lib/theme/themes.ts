@@ -1,111 +1,142 @@
 /**
- * Theme definitions, carried over from Nightgrid's lib/theme/themes.ts with
- * the same token slots, plus two the viewport reads (`part`, `grid`) and the
- * text colour on accent fills. This file is the source of truth;
- * `styles/tokens.css` repeats the SHIM values for the first paint (a test
- * keeps the two in sync).
+ * Shim's two looks. This file is the source of truth; `styles/tokens.css`
+ * repeats the values for the first paint (a test keeps them in step).
  *
- * SHIM is the Nightgrid design language in black, graphite and red: neutral
- * surfaces, one signal red for fills and selection, no cyan.
+ * The idea is a tidy craft table: a soft green backdrop, white cards with
+ * round corners, and the part itself in sunny filament as the brightest thing
+ * on screen. Dark is the same table in the evening, not a black one.
  */
 
-export type ThemeId = "shim" | "nightgrid";
+export type ThemeId = "light" | "dark";
+/** What the setting stores; `auto` follows the system. */
+export type ThemeChoice = "auto" | ThemeId;
 
 export interface ThemeTokens {
-  "bg-0": string;
-  "bg-1": string;
-  "bg-2": string;
+  /** Behind everything: the viewport's backdrop. */
+  ground: string;
+  /** Floating cards and menus. */
+  card: string;
+  /** Fields and the tracks of segmented controls, set into a card. */
+  sunk: string;
+  /** The picked segment, lifted out of its track. */
+  raised: string;
+  /** Dividers. */
   line: string;
-  "text-0": string;
-  "text-1": string;
-  /** Primary buttons, focus. */
+  /** Text. */
+  ink: string;
+  /** Quieter text. */
+  "ink-2": string;
+  /** Main buttons, focus, what is switched on. */
   accent: string;
   /** Text on accent fills. */
   "on-accent": string;
-  /** Links, info. */
-  cyan: string;
-  /** Selected items, active tab (readable as text on bg). */
-  magenta: string;
+  /** Tint behind picked tools and rows. */
+  "accent-soft": string;
+  /** Shapes that cut a hole. */
+  cut: string;
   danger: string;
   ok: string;
   warn: string;
-  /** Completed / neutral highlight. */
-  mint: string;
-  /** Model colour in the viewport. */
+  /** The model, in the viewport and on the shape tiles. */
   part: string;
-  /** Bed grid lines. */
-  grid: string;
+  /** Lines along the model's edges. */
+  "part-edge": string;
+  /** What is picked in the viewport. */
+  pick: string;
+  /** The build plate. */
+  plate: string;
+  /** Plate grid, every 10 mm. */
+  "plate-line": string;
+  /** Plate grid, every 50 mm, and the printable area's outline. */
+  "plate-major": string;
+  /** X, Y and Z: the arrows in the viewport and the letters in the fields. */
+  "axis-x": string;
+  "axis-y": string;
+  "axis-z": string;
 }
 
 export interface Theme {
   id: ThemeId;
   label: string;
-  /** Glow and motion; the reduce-effects setting turns them off anyway. */
-  effects: boolean;
   tokens: ThemeTokens;
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
-  shim: {
-    id: "shim",
-    label: "SHIM",
-    effects: true,
+  light: {
+    id: "light",
+    label: "Light",
     tokens: {
-      "bg-0": "#0A0A0B",
-      "bg-1": "#111113",
-      "bg-2": "#1A1A1D",
-      line: "#2C2C31",
-      "text-0": "#ECECEE",
-      "text-1": "#9C9CA4",
-      accent: "#D91E2A",
+      ground: "#DCEFE8",
+      card: "#FFFFFF",
+      sunk: "#F0F5F3",
+      raised: "#FFFFFF",
+      line: "#DDE7E3",
+      ink: "#17302B",
+      "ink-2": "#4F6A64",
+      accent: "#0B7A6B",
       "on-accent": "#FFFFFF",
-      cyan: "#A9B4C2",
-      magenta: "#FF4D57",
-      danger: "#FF3347",
-      ok: "#7FD99A",
-      warn: "#F2A541",
-      mint: "#D9D9DE",
-      part: "#B9BBC2",
-      grid: "#232327",
+      "accent-soft": "#D3F0E9",
+      cut: "#C23A4B",
+      danger: "#C62F3B",
+      ok: "#1B7F4B",
+      warn: "#935600",
+      part: "#FFC247",
+      "part-edge": "#8A5200",
+      pick: "#12B39A",
+      plate: "#FFFFFF",
+      "plate-line": "#DCE9E4",
+      "plate-major": "#B4D0C7",
+      "axis-x": "#CC3D50",
+      "axis-y": "#3A7F2C",
+      "axis-z": "#2B68CC",
     },
   },
-  nightgrid: {
-    id: "nightgrid",
-    label: "NIGHTGRID",
-    effects: true,
+  dark: {
+    id: "dark",
+    label: "Dark",
     tokens: {
-      "bg-0": "#07080B",
-      "bg-1": "#0D0F14",
-      "bg-2": "#141821",
-      line: "#1F2633",
-      "text-0": "#E6EDF3",
-      "text-1": "#8B98A9",
-      accent: "#F3E600",
-      "on-accent": "#07080B",
-      cyan: "#00E5FF",
-      magenta: "#FF2A6D",
-      danger: "#FF003C",
-      ok: "#2BFF88",
-      warn: "#FF9F1C",
-      mint: "#BDF5EC",
-      part: "#AEB8C6",
-      grid: "#161B25",
+      ground: "#14231F",
+      card: "#20332E",
+      sunk: "#182823",
+      raised: "#38554C",
+      line: "#344A43",
+      ink: "#EDF6F2",
+      "ink-2": "#A9C0B8",
+      accent: "#4FD8BE",
+      "on-accent": "#06251F",
+      "accent-soft": "#24504A",
+      cut: "#FF938E",
+      danger: "#FF8F8A",
+      ok: "#6FDB9B",
+      warn: "#FFC56B",
+      part: "#FFC247",
+      "part-edge": "#6B4100",
+      pick: "#2FD6B9",
+      plate: "#2B423B",
+      "plate-line": "#375149",
+      "plate-major": "#4E6F66",
+      "axis-x": "#FF8F8F",
+      "axis-y": "#92DB80",
+      "axis-z": "#93BCFF",
     },
   },
 };
 
 export const THEME_IDS = Object.keys(THEMES) as ThemeId[];
-export const TOKEN_KEYS = Object.keys(THEMES.shim.tokens) as (keyof ThemeTokens)[];
+export const TOKEN_KEYS = Object.keys(THEMES.light.tokens) as (keyof ThemeTokens)[];
 
-export function isThemeId(v: unknown): v is ThemeId {
-  return typeof v === "string" && v in THEMES;
+/** The theme to show. Anything unknown (settings from older builds) follows the system. */
+export function resolveTheme(choice: string, systemDark: boolean): ThemeId {
+  if (choice === "light" || choice === "dark") return choice;
+  return systemDark ? "dark" : "light";
 }
 
 /** Writes a theme's tokens onto an element (normally `document.documentElement`). */
 export function applyTheme(el: HTMLElement, id: ThemeId): void {
-  const theme = THEMES[id];
-  for (const [k, v] of Object.entries(theme.tokens)) {
+  for (const [k, v] of Object.entries(THEMES[id].tokens)) {
     el.style.setProperty(`--${k}`, v);
   }
+  // Native bits (select lists, scrollbars, text carets) follow along.
+  el.style.colorScheme = id;
   el.dataset.theme = id;
 }

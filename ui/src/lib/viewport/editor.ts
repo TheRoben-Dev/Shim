@@ -466,6 +466,7 @@ export class Editor {
   }
 
   redraw() {
+    this.gizmo.setColors(...this.vp.palette.axes, this.vp.palette.select);
     for (const g of Object.values(this.#layers)) this.#clear(g);
     if (this.#on) {
       const pal = this.vp.palette;
@@ -475,7 +476,7 @@ export class Editor {
         if (t && !t.locked) this.#drawCage(t);
       }
       if (this.#selection) this.#drawSelection(this.#layers.selection, this.#selection, pal.select, 0.6);
-      if (this.#hover) this.#drawSelection(this.#layers.hover, this.#hover.sel, "#ffffff", 0.22);
+      if (this.#hover) this.#drawSelection(this.#layers.hover, this.#hover.sel, pal.ink, 0.16);
       if (this.#hover && this.cutPreview && this.#hover.sel.type === "edge") {
         const t = this.#topo.get(this.#hover.sel.id);
         const { at, along } = this.cutPreview(this.#hover);
@@ -488,7 +489,7 @@ export class Editor {
   /** Dots on the corners, so it is plain that they can be dragged. */
   #drawCage(t: Topology) {
     const pts = t.verts.flatMap((p, i) => (t.soft[i] ? [] : [...p]));
-    if (pts.length && pts.length < 3 * 2000) this.#layers.cage.add(this.#dots(pts, "#ffffff", 5, true));
+    if (pts.length && pts.length < 3 * 2000) this.#layers.cage.add(this.#dots(pts, this.vp.palette.ink, 6, true));
   }
 
   #drawSelection(layer: Group, s: Selection, color: string, opacity: number) {

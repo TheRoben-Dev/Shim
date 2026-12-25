@@ -3,12 +3,16 @@
   import { Viewport, paletteFromCss } from "../viewport/viewport";
   import { docStore } from "../stores/doc.svelte";
   import { settings } from "../stores/settings.svelte";
+  import { files } from "../stores/files.svelte";
   import { ui } from "../stores/ui.svelte";
   import { edit } from "../stores/edit.svelte";
   import ToolBar from "./ToolBar.svelte";
-  import AmountBar from "./AmountBar.svelte";
+  import Icon from "./Icon.svelte";
 
   let canvas = $state<HTMLCanvasElement>();
+  let stage = $state<HTMLElement>();
+  /** The hint above the model and the tools below it, px. */
+  const [HINT, DOCK] = [40, 84];
   let vp = $state<Viewport | null>(null);
   let fps = $state(0);
 
@@ -38,7 +42,11 @@
     void settings.themeId;
     // Wait a frame so the theme's CSS variables are on the root.
     const v = vp;
-    if (v) requestAnimationFrame(() => v.setPalette(paletteFromCss()));
+    if (!v) return;
+    requestAnimationFrame(() => {
+      v.setPalette(paletteFromCss());
+      edit.syncEditor();
+    });
   });
 
   // Parts keep the selection the viewport already has (set by the effect below).
@@ -60,6 +68,26 @@
     void docStore.parts;
     if (vp) void edit.syncGizmo();
   });
+
+  // The model fills the window behind the cards; what is centred goes in the space between them.
+  $effect(() => {
+    const v = vp;
+    const c = canvas;
+    const el = stage;
+    if (!v || !c || !el) return;
+    const scale = settings.value.uiScale / 100;
+    const place = () => {
+      const [a, b] = [c.getBoundingClientRect(), el.getBoundingClientRect()];
+      v.setInsets({ left: b.left - a.left, top: b.top - a.top + HINT * scale, right: a.right - b.right, bottom: a.bottom - b.bottom + DOCK * scale });
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    ro.observe(c);
+    place();
+    return () => ro.disconnect();
+  });
+
+  const triangles = $derived(docStore.parts.reduce((n, p) => n + p.triangles, 0));
 
   // FPS readout: renders continuously while on, like a game overlay.
   $effect(() => {
@@ -85,29 +113,24 @@
   onMount(() => () => (ui.viewport = null));
 </script>
 
-<div class="model">
-  <canvas bind:this={canvas}></canvas>
-  <div class="overlay">
-    <button type="button" class="btn ghost tiny" title="Frame everything (F)" onclick={() => vp?.frameAll()}>FIT</button>
-  </div>
+<div class="scene"><canvas bind:this={canvas}></canvas></div>
+<div class="stage" bind:this={stage}>
   <ToolBar />
-  <AmountBar />
+  <button type="button" class="btn icon fit" aria-label="Show everything" title="Show everything (F)" onclick={() => vp?.frameAll()}><Icon name="fit" /></button>
   {#if docStore.error}
-    <div class="toast error" role="alert">{docStore.error}</div>
+    <div class="toast card error" role="alert">{docStore.error}</div>
+  {:else if files.note}
+    <div class="toast card" role="status">{files.note}</div>
   {/if}
   {#if settings.value.showFps}
-    <div class="fps mono">{fps.toFixed(0)} fps</div>
+    <div class="stats card">{fps.toFixed(0)} fps · {triangles.toLocaleString("en")} triangles · last change {docStore.meshMs.toFixed(0)} ms</div>
   {/if}
 </div>
 
 <style>
-  .model {
-    position: relative;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    background: var(--bg-0);
+  .scene {
+    position: absolute;
+    inset: 0;
   }
   canvas {
     display: block;
@@ -115,31 +138,44 @@
     height: 100%;
     outline: none;
   }
-  .overlay {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    display: flex;
-    gap: var(--sp-3);
+  .stage {
+    position: relative;
+    grid-area: view;
+    min-width: 0;
+    min-height: 0;
+    pointer-events: none;
   }
-  .overlay .btn {
-    background: color-mix(in srgb, var(--bg-1) 85%, transparent);
+  .stage > :global(*) {
+    pointer-events: auto;
+  }
+  .stage > :global(.dock) {
+    pointer-events: none;
+  }
+  .fit {
+    position: absolute;
+    top: 44px;
+    right: 0;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
   }
   .toast {
     position: absolute;
     left: 50%;
-    bottom: 64px;
+    top: 46px;
     transform: translateX(-50%);
-    padding: 6px 12px;
-    background: var(--bg-1);
-    border: 1px solid var(--danger);
-    font-size: var(--fs-sm);
+    width: max-content;
+    max-width: 90%;
+    padding: 10px 18px;
+    font-weight: 700;
   }
-  .fps {
+  .stats {
     position: absolute;
-    left: 10px;
-    bottom: 8px;
-    color: var(--text-1);
+    top: 46px;
+    left: 0;
+    padding: 6px 12px;
+    border-radius: 12px;
+    color: var(--ink-2);
     font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
   }
 </style>

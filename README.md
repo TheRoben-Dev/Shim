@@ -5,7 +5,7 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 **Status: MVP (0.2.x).** What's in:
 
 - Shapes: box, cylinder, sphere, cone, wedge, tube, text (raised or engraved).
-- Booleans (Manifold): join, hole, intersect, new body. Patterns (linear, circular), mirror, place on plate, center.
+- Booleans (Manifold): solid, hole, overlap, separate part. Repeat in a row or a circle, flip, set on plate, center.
 - Direct modelling: drag faces, edges and corners in the viewport; extrude, inset, bevel, loop cut, move, rotate, scale, subtract and merge ([how](#modelling)).
 - Screw holes M2–M12 and #4-40 to 3/8"-16 with countersink, counterbore or nut trap; hardware pockets for heat-set inserts (by length), magnets, bearings and nuts (Advanced). Print fit: tight, normal, loose.
 - Templates: box with lid, Gridfinity bin and baseplate, L bracket, wall hook, cable clip, fan mount, phone stand.
@@ -14,9 +14,9 @@ CAD for the small things you print. An offline desktop modeller for boxes, brack
 
 ## Modelling
 
-The toolbar at the top left of the viewport has two modes. **SHAPE** works on whole shapes, **EDIT** on their faces, edges and corners. Double-click a shape (or press `Tab`) to edit it, `Esc` to step back out.
+The toolbar under the model has two modes. **Whole shape** works on shapes as they are, **Faces & edges** on their faces, edges and corners. Double-click a shape (or press `Tab`) to edit it, `Esc` to step back out.
 
-Every tool works the same way: pick the tool, then drag the thing you want to change. The amount appears under the model, where you can type an exact number instead.
+Every tool works the same way: pick the tool, then drag the thing you want to change. The amount appears above the toolbar, where you can type an exact number instead.
 
 | Tool | Key | Dragging does |
 |---|---|---|
@@ -33,7 +33,7 @@ Every tool works the same way: pick the tool, then drag the thing you want to ch
 - **Subtract** cuts the selected shape out of what it overlaps, **Duplicate** (`Shift+D`) copies it, **Merge all** joins everything into one editable shape.
 - A box stays a box while its numbers can describe it: dragging its side changes the width. Once an edge or corner moves on its own it becomes an edited shape, with no width/depth/height fields. Undo brings them back.
 - Holes and text stay on the surface they were placed on when you move or tilt it.
-- Templates, text and imported meshes follow their own settings; press **MAKE EDITABLE** to work on their faces.
+- Templates, text and imported meshes follow their own settings; press **Make editable** to work on their faces.
 - View: drag empty space or the middle button to orbit, right-drag to pan, wheel to zoom, `F` to frame, `Alt`-drag to orbit over a shape.
 
 ## Install the test build
@@ -86,7 +86,7 @@ or `cd packaging/arch && makepkg -si`, then `/usr/share/shim/perf-test.sh`. A pr
 
 The script writes `shim-perf-<time>/summary.md` (and copies it to the clipboard if `wl-copy` is installed). Paste it into the Shim project thread. Install `mesa-utils` first so the report can name your GPU; WebKit hides it from WebGL.
 
-You can also run it from inside the app (**PERF TEST** tab, then **COPY REPORT**), or one mode at a time:
+You can also run it from inside the app (Settings → **Open speed test**, then **Copy report**), or one mode at a time:
 
 ```sh
 shim --perf-test --render gpu --tris 200000 --seconds 8 --out ./reports
@@ -134,8 +134,10 @@ Linux build deps (Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-de
 
 **Viewport.** Z is up and the plate is Z = 0, like the slicer. The plate is the A1 mini's 180 × 180 mm. It redraws only when something changes. Meshes cross IPC as raw little-endian bytes (`tauri::ipc::Response`) and become typed-array views without a copy.
 
-**From Nightgrid.** The design tokens, theme system (SHIM is the black, graphite and red theme; NIGHTGRID is kept as an option), Panel, base and component styles, settings store, and the Linux render-mode logic for WebKitGTK (DMA-BUF and NVIDIA explicit-sync handling) come from [Nightgrid](https://github.com/TheRoben-Dev/nightgrid).
+**Look.** Two themes, light and dark, following the system unless one is chosen in Settings. Colours live in `ui/src/lib/theme/themes.ts` (repeated in `ui/src/styles/tokens.css` for the first paint; a test keeps them in step), sizes and type in `tokens.css`, shared controls in `components.css`. The model fills the window and cards float over it; `Viewport.setInsets` tells the camera which part is uncovered. The shape and template tiles are drawn in code (`ui/src/lib/shapes.ts`). The app icon's source is `app/icons/source.svg`.
+
+**From Nightgrid.** The settings store and the Linux render-mode logic for WebKitGTK (DMA-BUF and NVIDIA explicit-sync handling) started in [Nightgrid](https://github.com/TheRoben-Dev/nightgrid).
 
 ## Keys
 
-`Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo, `Delete` removes the selected feature (or the picked edges and corners in EDIT), `Tab` switches between SHAPE and EDIT, `F` frames everything, `Esc` steps back. Tool keys are under [Modelling](#modelling). In a number field: arrows step 1 mm (Shift 10, Alt 0.1); drag the field's label to scrub.
+`Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo, `Delete` removes the selected feature (or the picked edges and corners), `Tab` switches between whole shapes and faces & edges, `F` frames everything, `Esc` steps back. Tool keys are under [Modelling](#modelling). In a number field: arrows step 1 mm (Shift 10, Alt 0.1); drag the field's label to scrub.

@@ -8,18 +8,18 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
-    /// Theme id from the UI's theme list ("shim", "nightgrid" …).
+    /// "light", "dark" or "auto" (follow the system).
     pub theme: String,
     /// Interface scale, percent (90–150).
     pub ui_scale: u32,
-    /// Turns off glow and motion.
+    /// Turns off motion.
     pub reduce_effects: bool,
     /// Mode new documents open in.
     pub default_mode: Mode,
     /// Viewport pixel ratio cap; 0 follows the display.
     pub pixel_ratio: f32,
     pub antialias: bool,
-    /// Frame rate readout in the status bar.
+    /// Speed readout over the 3D view.
     pub show_fps: bool,
     /// Download and install new test builds in the background.
     pub auto_update: bool,
@@ -32,7 +32,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "shim".into(),
+            theme: "auto".into(),
             ui_scale: 100,
             reduce_effects: false,
             default_mode: Mode::Simple,
@@ -74,6 +74,10 @@ impl AppSettings {
             self.snap_step = 1.0;
         }
         self.snap_step = self.snap_step.min(50.0);
+        // Builds up to 0.2 had other themes.
+        if !matches!(self.theme.as_str(), "light" | "dark") {
+            self.theme = "auto".into();
+        }
         if !matches!(self.fit.as_str(), "tight" | "normal" | "loose") {
             self.fit = "normal".into();
         }
@@ -102,12 +106,12 @@ mod tests {
     fn round_trips_and_tolerates_old_files() {
         let dir = std::env::temp_dir().join(format!("shim-settings-{}", std::process::id()));
         assert_eq!(AppSettings::load(&dir), AppSettings::default());
-        let s = AppSettings { theme: "nightgrid".into(), ui_scale: 120, show_fps: true, ..Default::default() };
+        let s = AppSettings { theme: "dark".into(), ui_scale: 120, show_fps: true, ..Default::default() };
         s.save(&dir).unwrap();
         assert_eq!(AppSettings::load(&dir), s);
-        std::fs::write(dir.join(FILE), r#"{"uiScale": 400, "future": 1}"#).unwrap();
+        std::fs::write(dir.join(FILE), r#"{"uiScale": 400, "theme": "nightgrid", "future": 1}"#).unwrap();
         let l = AppSettings::load(&dir);
-        assert_eq!((l.ui_scale, l.theme.as_str()), (150, "shim"));
+        assert_eq!((l.ui_scale, l.theme.as_str()), (150, "auto"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

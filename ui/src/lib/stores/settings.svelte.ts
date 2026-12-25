@@ -1,6 +1,6 @@
-/** App settings, after Nightgrid's stores/settings.svelte.ts (trimmed to what Shim has). */
+/** App settings, and what of them shows on the page: theme, scale, motion. */
 import { api, DEFAULT_SETTINGS, errorText, type AppSettings } from "../api";
-import { applyTheme, isThemeId, THEMES, type ThemeId } from "../theme/themes";
+import { applyTheme, resolveTheme, type ThemeId } from "../theme/themes";
 
 export const UI_SCALE_STEPS = [90, 100, 110, 120, 130, 140, 150] as const;
 export const PIXEL_RATIO_STEPS = [0, 1, 1.5, 2] as const;
@@ -11,13 +11,14 @@ class SettingsStore {
   loaded = $state(false);
   error = $state<string | null>(null);
   osReducedMotion = $state(false);
+  osDark = $state(false);
 
   get themeId(): ThemeId {
-    return isThemeId(this.value.theme) ? this.value.theme : "shim";
+    return resolveTheme(this.value.theme, this.osDark);
   }
 
   get effects(): boolean {
-    return THEMES[this.themeId].effects && !this.value.reduceEffects && !this.osReducedMotion;
+    return !this.value.reduceEffects && !this.osReducedMotion;
   }
 
   async load() {
@@ -50,13 +51,22 @@ class SettingsStore {
     root.style.setProperty("--ui-scale", String(this.value.uiScale / 100));
   }
 
-  watchReducedMotion() {
+  /** Follows the desktop's dark mode and reduced-motion settings while Shim is open. */
+  watchSystem() {
     if (typeof matchMedia === "undefined") return () => {};
-    const mq = matchMedia("(prefers-reduced-motion: reduce)");
-    const set = () => (this.osReducedMotion = mq.matches);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => {
+      this.osReducedMotion = motion.matches;
+      this.osDark = dark.matches;
+    };
     set();
-    mq.addEventListener("change", set);
-    return () => mq.removeEventListener("change", set);
+    motion.addEventListener("change", set);
+    dark.addEventListener("change", set);
+    return () => {
+      motion.removeEventListener("change", set);
+      dark.removeEventListener("change", set);
+    };
   }
 }
 
