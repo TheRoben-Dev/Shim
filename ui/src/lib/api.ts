@@ -192,7 +192,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "shim",
+  theme: "auto",
   uiScale: 100,
   reduceEffects: false,
   defaultMode: "simple",

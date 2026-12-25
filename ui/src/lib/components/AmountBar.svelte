@@ -19,15 +19,15 @@
 </script>
 
 {#if op}
-  <div class="amount" bind:this={box} role="group" aria-label={op.title}>
+  <div class="amount card" bind:this={box} role="group" aria-label={op.title}>
     <span class="title">{op.title}</span>
     {#each op.amounts as a, i (a.label)}
-      <MmField label={a.label} value={a.value} unit={a.unit} min={a.min} step={a.step} onInput={(v) => edit.setAmount(i, v)} onEnd={() => edit.finishAmount()} compact />
+      <MmField label={a.label} value={a.value} unit={a.unit} min={a.min} step={a.step} onInput={(v) => edit.setAmount(i, v)} onEnd={() => edit.finishAmount()} layout="inline" />
     {/each}
     {#if op.round !== null}
-      <div class="tabstrip choice sm" role="radiogroup" aria-label="Bevel form">
-        <button type="button" role="radio" aria-checked={op.round > 1} onclick={() => edit.setRound(6)}>ROUND</button>
-        <button type="button" role="radio" aria-checked={op.round === 1} onclick={() => edit.setRound(1)}>FLAT</button>
+      <div class="seg" role="radiogroup" aria-label="Bevel form">
+        <button type="button" role="radio" aria-checked={op.round > 1} onclick={() => edit.setRound(6)}>Round</button>
+        <button type="button" role="radio" aria-checked={op.round === 1} onclick={() => edit.setRound(1)}>Flat</button>
       </div>
     {/if}
   </div>
@@ -35,25 +35,15 @@
 
 <style>
   .amount {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    transform: translateX(-50%);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: var(--sp-3) var(--sp-6);
-    max-width: calc(100% - 24px);
-    padding: var(--sp-3) var(--sp-6);
-    background: var(--bg-1);
-    border: 1px solid var(--line);
+    gap: 6px 14px;
+    max-width: 100%;
+    padding: 9px 12px 9px 16px;
   }
   .title {
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: var(--fs-sm);
-    letter-spacing: 0.06em;
-    color: var(--magenta);
+    font-weight: 800;
   }
 </style>

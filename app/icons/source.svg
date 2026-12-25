@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12A48F"/><stop offset="1" stop-color="#0A7466"/></linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#g)"/>
+  <!-- A shim on the build plate, drawn like the tiles in the app. -->
+  <g stroke-linejoin="round" stroke-width="30" transform="translate(512 540) scale(.8) translate(-512 -540)">
+    <path d="M41 614L512 886L512 846L41 574Z" fill="#CFE8E1" stroke="#CFE8E1"/>
+    <path d="M983 614L512 886L512 846L983 574Z" fill="#A9D2C7" stroke="#A9D2C7"/>
+    <path d="M512 302L983 574L512 846L41 574Z" fill="#FFFFFF" stroke="#FFFFFF"/>
+    <path d="M265 526L571 703L571 472Z" fill="#FFC247" stroke="#FFC247"/>
+    <path d="M759 594L571 703L571 472L759 363Z" fill="#E39A2B" stroke="#E39A2B"/>
+    <path d="M453 417L759 363L571 472L265 526Z" fill="#FFDE9B" stroke="#FFDE9B"/>
+  </g>
+</svg>

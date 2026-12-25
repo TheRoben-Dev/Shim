@@ -2,13 +2,13 @@
   import { files } from "./lib/stores/files.svelte";
   import { onMount } from "svelte";
   import TopBar from "./lib/components/TopBar.svelte";
+  import AddPanel from "./lib/components/AddPanel.svelte";
   import FeatureList from "./lib/components/FeatureList.svelte";
   import PrintChecks from "./lib/components/PrintChecks.svelte";
   import Inspector from "./lib/components/Inspector.svelte";
   import ModelView from "./lib/components/ModelView.svelte";
   import PerfView from "./lib/components/PerfView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
-  import StatusBar from "./lib/components/StatusBar.svelte";
   import UpdateBanner from "./lib/components/UpdateBanner.svelte";
   import { updates } from "./lib/stores/updates.svelte";
   import { api, errorText, type PerfConfig } from "./lib/api";
@@ -30,15 +30,17 @@
     // Re-apply whenever theme, scale or effects change.
     void settings.value;
     void settings.osReducedMotion;
-    settings.apply();
+    void settings.themeId;
+    // Not before the settings are read: a wrong theme would flash by.
+    if (settings.loaded) settings.apply();
   });
 
   let stopUpdates = () => {};
 
   onMount(() => {
-    const stopMotion = settings.watchReducedMotion();
+    const stopSystem = settings.watchSystem();
     const stop = () => {
-      stopMotion();
+      stopSystem();
       stopUpdates();
     };
     void (async () => {
@@ -68,10 +70,10 @@
     return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
   }
 
-  /** A clicked button gives the keyboard back to the viewport's shortcuts; one reached by Tab keeps it. */
+  /** A clicked button gives the keyboard back to the viewport's shortcuts; one reached by Tab keeps it, and so does an open menu. */
   function clicked(e: MouseEvent) {
     const b = document.activeElement;
-    if (e.detail > 0 && b instanceof HTMLButtonElement) b.blur();
+    if (e.detail > 0 && b instanceof HTMLButtonElement && !b.closest("[role=menu]")) b.blur();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -131,33 +133,34 @@
 
 <svelte:window onkeydown={keydown} onclick={clicked} oncontextmenu={contextmenu} />
 
-<div class="shell">
-  <TopBar />
-  <UpdateBanner />
-  <main>
-    {#if fatal}
-      <p class="error pad">Shim couldn't start: {fatal}</p>
-    {:else if !ready}
-      <span></span>
-    {:else if ui.view === "model"}
-      <div class="model">
-        <div class="left"><FeatureList /><PrintChecks /></div>
-        <div class="view"><ModelView /></div>
-        <div class="right"><Inspector /></div>
-      </div>
-    {:else if ui.view === "perf"}
-      <PerfView {autorun} />
-    {:else}
-      <SettingsView />
-    {/if}
-  </main>
-  <StatusBar />
-</div>
+{#if settings.loaded}
+  <div class="shell">
+    <TopBar />
+    <UpdateBanner />
+    <main>
+      {#if fatal}
+        <p class="error pad">Shim couldn't start: {fatal}</p>
+      {:else if !ready}
+        <span></span>
+      {:else if ui.view === "model"}
+        <div class="model">
+          <ModelView />
+          <div class="left"><AddPanel /><FeatureList /><PrintChecks /></div>
+          <div class="right"><Inspector /></div>
+        </div>
+      {:else if ui.view === "perf"}
+        <PerfView {autorun} />
+      {:else}
+        <SettingsView />
+      {/if}
+    </main>
+  </div>
+{/if}
 
 <style>
-  /* Flex, not grid rows: the update banner is often absent, and a fixed row
-     template would then hand the stretch row to the status bar. */
+  /* The model fills the whole window; the cards float over it in a grid. */
   .shell {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -165,73 +168,59 @@
   main {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: hidden;
   }
   .model {
     display: grid;
     grid-template-columns: var(--side-w) minmax(0, 1fr) var(--inspector-w);
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "left view right";
-    gap: var(--sp-4);
-    padding: var(--sp-4);
+    gap: var(--edge);
+    padding: 10px var(--edge) var(--edge);
     height: 100%;
+    pointer-events: none;
+  }
+  .model > :global(.scene) {
+    pointer-events: auto;
+  }
+  .left,
+  .right {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
   }
   .left {
     grid-area: left;
+    /* Short windows: the column scrolls once the list is at its smallest. */
+    overflow-y: auto;
+    /* Room for the cards' shadows, which scrolling would clip. */
+    margin: -8px -14px -14px;
+    padding: 8px 14px 14px;
+    scrollbar-width: none;
   }
   .right {
     grid-area: right;
   }
-  .view {
-    grid-area: view;
-    display: flex;
-    min-width: 0;
-    min-height: 0;
+  .left > :global(*),
+  .right > :global(*) {
+    pointer-events: auto;
   }
-  .view > :global(*) {
-    flex: 1 1 auto;
-  }
-  .left,
-  .right {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-  }
-  /* Narrower windows (tiled, portrait): viewport across the top, panels below. */
+  /* Narrower windows (tiled, portrait): the model on top, cards side by side below. */
   @media (max-width: 1180px) {
     .model {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: minmax(240px, 1.4fr) minmax(220px, 1fr);
+      grid-template-rows: minmax(260px, 1.5fr) minmax(220px, 1fr);
       grid-template-areas:
         "view view"
         "left right";
     }
-  }
-  @media (max-width: 1180px) {
-    .left,
-    .right {
-      overflow-y: auto;
-    }
-    /* Panels keep their natural height here and the column scrolls instead. */
-    .left > :global(.panel) {
-      flex: 0 0 auto !important;
-    }
-  }
-  /* Phone-narrow: one column that scrolls. */
-  @media (max-width: 700px) {
-    main {
-      overflow-y: auto;
-    }
-    .model {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(260px, 55vh) auto auto;
-      grid-template-areas: "view" "left" "right";
-      height: auto;
-      min-height: 100%;
+    .left > :global(.list) {
+      flex: none;
     }
   }
   .pad {
-    padding: var(--sp-7);
+    padding: 24px;
   }
 </style>

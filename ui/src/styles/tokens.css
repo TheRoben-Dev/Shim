@@ -1,93 +1,114 @@
 /*
- * Design tokens, from Nightgrid's ui/src/styles/tokens.css. Colour values
- * here are the SHIM theme for the first paint; lib/theme/themes.ts is the
- * source of truth and overrides them at runtime.
+ * Design tokens. The colours are here for the first paint only;
+ * lib/theme/themes.ts is the source of truth and sets them at runtime.
  */
 :root {
-  --bg-0: #0A0A0B;
-  --bg-1: #111113;
-  --bg-2: #1A1A1D;
-  --line: #2C2C31;
-  --text-0: #ECECEE;
-  --text-1: #9C9CA4;
-  --text-2: var(--text-1);
-  --accent: #D91E2A;
+  color-scheme: light;
+  --ground: #DCEFE8;
+  --card: #FFFFFF;
+  --sunk: #F0F5F3;
+  --raised: #FFFFFF;
+  --line: #DDE7E3;
+  --ink: #17302B;
+  --ink-2: #4F6A64;
+  --accent: #0B7A6B;
   --on-accent: #FFFFFF;
-  --cyan: #A9B4C2;
-  --magenta: #FF4D57;
-  --danger: #FF3347;
-  --ok: #7FD99A;
-  --warn: #F2A541;
-  --mint: #D9D9DE;
-  --part: #B9BBC2;
-  --grid: #232327;
-  --glow: 0 0 12px color-mix(in srgb, var(--magenta) 30%, transparent);
-  --glow-active: 0 0 14px color-mix(in srgb, var(--magenta) 45%, transparent);
-  --glow-accent: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent);
+  --accent-soft: #D3F0E9;
+  --cut: #C23A4B;
+  --danger: #C62F3B;
+  --ok: #1B7F4B;
+  --warn: #935600;
+  --part: #FFC247;
+  --part-edge: #8A5200;
+  --pick: #12B39A;
+  --plate: #FFFFFF;
+  --plate-line: #DCE9E4;
+  --plate-major: #B4D0C7;
+  --axis-x: #CC3D50;
+  --axis-y: #3A7F2C;
+  --axis-z: #2B68CC;
 
-  /* Typography */
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --font-display: "Rajdhani", "Segoe UI", system-ui, sans-serif;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 16px;
-  --fs-xl: 22px;
-  --tracking-label: 0.14em;
+  /* Interface scale (90–150 %), set from settings. Sizes below follow it. */
+  --ui-scale: 1;
 
-  /* Geometry */
-  --chamfer: 10px;
-  --chamfer-sm: 6px;
-  --hit: 28px; /* minimum click target */
-  --side-w: 264px;
-  --inspector-w: 300px;
-  --topbar-h: 44px;
-  --strip-h: 26px;
-  --gap: 8px;
+  /* Type */
+  --font: "Nunito Variable", "Nunito", ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --fs-xs: calc(12px * var(--ui-scale));
+  --fs-sm: calc(13px * var(--ui-scale));
+  --fs-md: calc(14px * var(--ui-scale));
+  --fs-lg: calc(17px * var(--ui-scale));
+  --fs-xl: calc(26px * var(--ui-scale));
 
-  /* Spacing scale */
+  /* Corners: cards, controls, and things inside controls. */
+  --r-card: 20px;
+  --r-ctl: 12px;
+  --r-in: 9px;
+
+  /* Sizes */
+  --ctl-h: calc(36px * var(--ui-scale));
+  --ctl-h-sm: calc(30px * var(--ui-scale));
+  --side-w: calc(268px * var(--ui-scale));
+  --inspector-w: calc(288px * var(--ui-scale));
+  --edge: 14px; /* cards to the window's edge and to each other */
+
   --sp-1: 2px;
   --sp-2: 4px;
   --sp-3: 6px;
   --sp-4: 8px;
-  --sp-5: 10px;
-  --sp-6: 12px;
-  --sp-7: 16px;
-  --sp-8: 24px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 24px;
 
-  /* Control sizes */
-  --ctl-h: var(--hit);
-  --ctl-h-sm: 22px;
-  --chip-h: 20px;
-  --chip-px: 8px;
-  --tag-h: 16px;
-  --tag-px: 5px;
+  --shadow-card: 0 1px 2px rgb(10 50 42 / 0.06), 0 8px 28px rgb(10 50 42 / 0.1);
+  --shadow-pop: 0 2px 6px rgb(10 50 42 / 0.1), 0 18px 48px rgb(10 50 42 / 0.2);
+  --shadow-in: 0 1px 3px rgb(10 50 42 / 0.16);
 
-  /* Motion */
-  --dur-fast: 120ms;
   --dur: 160ms;
-  --dur-slow: 200ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 
-  /* UI scale (90–150 %), set from settings. */
-  --ui-scale: 1;
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ground: #14231F;
+    --card: #20332E;
+    --sunk: #182823;
+    --raised: #38554C;
+    --line: #344A43;
+    --ink: #EDF6F2;
+    --ink-2: #A9C0B8;
+    --accent: #4FD8BE;
+    --on-accent: #06251F;
+    --accent-soft: #24504A;
+    --cut: #FF938E;
+    --danger: #FF8F8A;
+    --ok: #6FDB9B;
+    --warn: #FFC56B;
+    --part: #FFC247;
+    --part-edge: #6B4100;
+    --pick: #2FD6B9;
+    --plate: #2B423B;
+    --plate-line: #375149;
+    --plate-major: #4E6F66;
+    --axis-x: #FF8F8F;
+    --axis-y: #92DB80;
+    --axis-z: #93BCFF;
+  }
+}
 
-  color-scheme: dark;
+:root[data-theme="dark"] {
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 8px 28px rgb(0 0 0 / 0.28);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.3), 0 18px 48px rgb(0 0 0 / 0.45);
+  --shadow-in: 0 1px 3px rgb(0 0 0 / 0.3);
 }
 
 :root[data-effects="off"] {
-  --glow: none;
-  --glow-active: none;
-  --glow-accent: none;
-  --dur-fast: 0ms;
   --dur: 0ms;
-  --dur-slow: 0ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-fast: 0ms;
     --dur: 0ms;
-    --dur-slow: 0ms;
   }
 }

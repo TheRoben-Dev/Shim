@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Panel from "./Panel.svelte";
+  import Icon from "./Icon.svelte";
   import { api, errorText, type PrintCheck } from "../api";
   import { docStore } from "../stores/doc.svelte";
 
@@ -20,75 +20,92 @@
     return () => clearTimeout(t);
   });
 
-  const MARK = { ok: "✓", info: "i", warn: "!", error: "✕" } as const;
-  const problems = $derived(checks.filter((c) => c.level === "warn" || c.level === "error").length);
+  const MARK = { ok: "check", info: "info", warn: "warn", error: "cross" } as const;
 </script>
 
-<Panel title="PRINT CHECK" count={problems || undefined}>
-  {#if failed}
-    <p class="muted small">{failed}</p>
-  {:else}
-    <ul class="checks">
-      {#each checks as c, i (i)}
-        <li class={c.level}>
-          <span class="mark mono" aria-hidden="true">{MARK[c.level]}</span>
-          <div>
-            {#if c.feature !== null}
-              <button type="button" class="link" onclick={() => (docStore.selected = c.feature)}>{c.title}</button>
-            {:else}
-              <span class="title">{c.title}</span>
-            {/if}
-            <p class="small muted">{c.detail}</p>
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</Panel>
+{#if failed || checks.length}
+  <section class="card checks" aria-label="Print check">
+    {#if failed}
+      <p class="muted small">{failed}</p>
+    {:else}
+      <ul>
+        {#each checks as c, i (i)}
+          <li>
+            <span class="mark {c.level}"><Icon name={MARK[c.level]} size={16} /></span>
+            <div>
+              {#if c.feature !== null}
+                <button type="button" class="title link" title="Select it" onclick={() => (docStore.selected = c.feature)}>{c.title}</button>
+              {:else}
+                <span class="title">{c.title}</span>
+              {/if}
+              <p class="small muted">{c.detail}</p>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
 
 <style>
   .checks {
+    flex: none;
+    max-height: 210px;
+    padding: 14px;
+    overflow-y: auto;
+  }
+  ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--sp-3);
-    max-height: 220px;
-    overflow-y: auto;
+    gap: 12px;
   }
   li {
-    display: grid;
-    grid-template-columns: 16px 1fr;
-    gap: var(--sp-3);
+    display: flex;
+    gap: 10px;
+  }
+  li > div {
+    min-width: 0;
   }
   .mark {
-    font-weight: 700;
+    --c: var(--ink-2);
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--c) 16%, var(--card));
+    color: var(--c);
   }
-  .ok .mark {
-    color: var(--ok);
+  .ok {
+    --c: var(--ok);
   }
-  .warn .mark {
-    color: var(--warn);
+  .warn {
+    --c: var(--warn);
   }
-  .error .mark {
-    color: var(--danger);
+  .error {
+    --c: var(--danger);
   }
-  .title,
+  .title {
+    font-weight: 800;
+  }
   .link {
-    font-size: var(--fs-sm);
-    color: var(--text-0);
-  }
-  .link {
-    background: none;
-    border: 0;
     padding: 0;
-    cursor: pointer;
+    border: 0;
+    background: none;
+    text-align: left;
     text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-decoration-thickness: 2px;
     text-underline-offset: 3px;
-    font: inherit;
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
   }
   p {
-    margin: 2px 0 0;
+    margin: 1px 0 0;
   }
 </style>

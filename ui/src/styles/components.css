@@ -1,142 +1,174 @@
-/*
- * Shared layout pieces. Views and panels use these instead of their own
- * copies, so tab bars, toolbars and small buttons keep one size everywhere.
- * Colours and effects stay in the theme tokens; this file is geometry only
- * plus the tab bar look that every view already shared.
- */
+/* The controls every view shares. */
 
-/* Single-line controls in a row line up at one height. */
-input.input,
-select.input {
-  height: var(--ctl-h);
+.card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
 }
 
-/* Small buttons inside rows, cards and panel heads. */
-.btn.tiny {
-  min-height: var(--ctl-h-sm);
-  padding: 0 var(--sp-4);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-.input.tiny,
-select.input.tiny {
-  height: var(--ctl-h-sm);
-  min-height: var(--ctl-h-sm);
-  padding: 0 var(--sp-3);
-  font-size: var(--fs-xs);
-}
-
-/* A view's toolbar row: host picker, tabs, filters, actions. Wraps instead of overflowing. */
-.viewbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-5);
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.viewbar .spacer {
-  flex: 1;
-}
-
-/*
- * Segmented tab bar (`// UNITS | JOURNAL | …`). Primary tabs match the
- * toolbar control height; `.sm` is for tabs nested inside a panel.
- */
-.tabstrip {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  border: 1px solid var(--line);
-}
-.tabstrip > button {
+/* Buttons */
+.btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-3);
-  min-height: calc(var(--ctl-h) - 2px);
-  padding: 0 var(--sp-5);
+  min-height: var(--ctl-h);
+  padding: 0 14px;
   border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font-family: var(--font-display);
-  font-size: var(--fs-xs);
-  letter-spacing: var(--tracking-label);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  color: var(--ink);
+  font-weight: 700;
   white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+}
+.btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+.btn.plain {
+  background: transparent;
+}
+.btn.plain:hover:not(:disabled) {
+  background: var(--sunk);
+}
+.btn.small {
+  min-height: var(--ctl-h-sm);
+  padding: 0 11px;
+  font-size: var(--fs-sm);
+  border-radius: var(--r-in);
+}
+.btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.btn.icon {
+  width: var(--ctl-h);
+  padding: 0;
+}
+
+/* One of a few choices: a track with the picked one lifted out of it. */
+.seg {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+}
+.seg > button {
+  flex: 1 1 auto;
+  min-height: calc(var(--ctl-h-sm) - 2px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-in);
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+}
+.seg > button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.seg > button:disabled {
+  opacity: 0.45;
+}
+.seg > button[aria-checked="true"],
+.seg > button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-in);
+}
+
+/* Fields */
+.input {
+  min-height: var(--ctl-h-sm);
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1.5px solid transparent;
+  border-radius: var(--r-in);
+  background: var(--sunk);
+  color: var(--ink);
+  font-weight: 600;
+  outline: none;
+}
+.input:hover {
+  border-color: var(--line);
+}
+.input:focus {
+  border-color: var(--accent);
+  background: var(--card);
+}
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+/* WebKitGTK draws native GTK combo boxes unless told not to. */
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%237a938b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-position: calc(100% - 9px) 50%;
+  background-size: 12px 12px;
+  background-repeat: no-repeat;
   cursor: pointer;
 }
-.tabstrip > button + button {
-  border-left: 1px solid var(--line);
-}
-.tabstrip > button:hover {
-  color: var(--text-0);
-}
-.tabstrip > button.on,
-.tabstrip > button[aria-selected="true"] {
-  color: var(--magenta);
-  box-shadow: inset 0 -2px 0 var(--magenta);
-}
-.tabstrip > button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.tabstrip.sm > button {
-  min-height: calc(var(--ctl-h-sm) - 2px);
-  padding: 0 var(--sp-4);
-}
-/* Count badge on a tab. */
-.tabstrip .badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 14px;
-  padding: 0 var(--sp-2);
-  color: var(--bg-0);
-  background: var(--cyan);
-}
-.tabstrip .badge.warn {
-  background: var(--warn);
-}
-.tabstrip .badge.bad {
-  background: var(--danger);
+select.input option,
+select.input optgroup {
+  background: var(--card);
+  color: var(--ink);
 }
 
-/* Table-like grids: cells never push the row wider than its container. */
-.cell-clip {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Underlined sub-tabs inside a panel (container details, guest panel …). */
-.tabstrip.line {
+/* On/off */
+.toggle {
   display: flex;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-}
-.tabstrip.line > button {
-  min-height: calc(var(--ctl-h-sm) + 2px);
-}
-.tabstrip.line > button + button {
-  border-left: 0;
-}
-.tabstrip > button.active,
-.tabstrip > button[aria-checked="true"] {
-  color: var(--magenta);
-  box-shadow: inset 0 -2px 0 var(--magenta);
-}
-
-/* Option picker inside a form (auth method, tunnel type …): full control height, tinted when picked. */
-.tabstrip.choice > button {
-  min-height: calc(var(--ctl-h) - 2px);
-  padding: 0 var(--sp-5);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  min-height: var(--ctl-h-sm);
   font-weight: 600;
-  letter-spacing: 0.1em;
+  cursor: pointer;
 }
-.tabstrip.choice > button.on,
-.tabstrip.choice > button.active,
-.tabstrip.choice > button[aria-checked="true"],
-.tabstrip.choice > button[aria-selected="true"] {
-  color: var(--text-0);
-  background: color-mix(in srgb, var(--magenta) 16%, transparent);
-  box-shadow: none;
+.toggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink-2) 55%, var(--card));
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+.toggle input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--dur) var(--ease);
+}
+.toggle input:checked {
+  background: var(--accent);
+}
+.toggle input:checked::after {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}
+.toggle input:disabled {
+  opacity: 0.45;
 }

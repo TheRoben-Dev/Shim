@@ -127,7 +127,7 @@ pub fn run(doc: &Document) -> Vec<Check> {
         out.push(check(
             Level::Warn,
             "Off the plate",
-            format!("It fits ({dims}) but hangs over the edge. Use CENTER."),
+            format!("It fits ({dims}) but hangs over the edge. Use Center to bring it back."),
             None,
         ));
     }
@@ -135,14 +135,14 @@ pub fn run(doc: &Document) -> Vec<Check> {
         out.push(check(
             Level::Error,
             "Below the plate",
-            format!("The lowest point is {:.2} mm under the plate. Use ON PLATE.", -lo[2]),
+            format!("The lowest point is {:.2} mm under the plate. Use Set on plate.", -lo[2]),
             None,
         ));
     } else if lo[2] > 0.01 {
         out.push(check(
             Level::Error,
             "Floating",
-            format!("The lowest point is {:.2} mm above the plate. Use ON PLATE.", lo[2]),
+            format!("The lowest point is {:.2} mm above the plate. Use Set on plate.", lo[2]),
             None,
         ));
     }

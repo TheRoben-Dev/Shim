@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Panel from "./Panel.svelte";
+  import ShapePicture from "./ShapePicture.svelte";
   import MmField from "./MmField.svelte";
   import { docStore } from "../stores/doc.svelte";
   import { settings } from "../stores/settings.svelte";
@@ -33,10 +33,10 @@
   }
 
   const HEADS: { id: HeadType; label: string; hint: string }[] = [
-    { id: "plain", label: "PLAIN", hint: "Straight hole" },
-    { id: "countersink", label: "SINK", hint: "Countersink for flat-head screws" },
-    { id: "counterbore", label: "BORE", hint: "Counterbore for socket-head screws" },
-    { id: "nutTrap", label: "NUT", hint: "Hex pocket for a captive nut" },
+    { id: "plain", label: "Plain", hint: "Straight hole" },
+    { id: "countersink", label: "Sunk", hint: "Countersink for flat-head screws" },
+    { id: "counterbore", label: "Bored", hint: "Counterbore for socket-head screws" },
+    { id: "nutTrap", label: "Nut", hint: "Hex pocket for a captive nut" },
   ];
 
   type HoleKind = Extract<FeatureKind, { type: "hole" }>;
@@ -52,22 +52,35 @@
   }
 
   const SIMPLE_OPS: { id: Op; label: string }[] = [
-    { id: "join", label: "SOLID" },
-    { id: "cut", label: "HOLE" },
+    { id: "join", label: "Solid" },
+    { id: "cut", label: "Hole" },
   ];
   const OPS: { id: Op; label: string }[] = [
-    { id: "join", label: "JOIN" },
-    { id: "cut", label: "HOLE" },
-    { id: "intersect", label: "INTERSECT" },
-    { id: "new", label: "NEW BODY" },
+    { id: "join", label: "Solid" },
+    { id: "cut", label: "Hole" },
+    { id: "intersect", label: "Overlap" },
+    { id: "new", label: "Separate" },
   ];
 </script>
 
-<Panel title={f ? f.name.toUpperCase() : "INSPECTOR"} prefix=">" fill>
-  {#if !f}
-    <p class="muted small">Select a feature in the list or click it in the viewport. Double-click it to drag its faces, edges and corners.</p>
-    <p class="muted small">Drag a field's label to scrub its value; arrow keys step by 1 (Shift 10, Alt 0.1).</p>
-  {:else}
+{#if f}
+<section class="card inspector" aria-label="Settings of {f.name}">
+  <header>
+    <span class="pic"><ShapePicture name={f.kind.type === "template" ? f.kind.part.name : f.kind.type} cut={f.op === "cut" && f.kind.type !== "hole"} /></span>
+    <h2 class="clip">{f.name}</h2>
+  </header>
+  <div class="body">
+    <div class="group">
+      <div class="seg" role="radiogroup" aria-label="Combine">
+        {#each advanced ? OPS : SIMPLE_OPS as o (o.id)}
+          <button type="button" role="radio" aria-checked={f.op === o.id} onclick={() => void docStore.apply(`Make ${f.name} ${o.label.toLowerCase()}`, [{ type: "setOp", id: f.id, op: o.id }])}>{o.label}</button>
+        {/each}
+      </div>
+      {#if f.op === "cut"}<p class="muted small">Cuts through everything before it in the list.</p>{/if}
+      {#if f.op === "intersect"}<p class="muted small">Keeps only where it overlaps the shape before it.</p>{/if}
+      {#if f.op === "new"}<p class="muted small">A part of its own; shapes after it join it.</p>{/if}
+    </div>
+
     <div class="group">
       <h3 class="label">Size</h3>
       {#if f.kind.type === "box"}
@@ -134,7 +147,7 @@
         <MmField label="Scale" unit="%" digits={1} min={1} max={10000} value={k.scale * 100} onInput={(v) => setKind(f, "Scale", { ...k, scale: v / 100 }, "scale")} onEnd={end} />
         <p class="muted small">Imported from {k.source}. Move, rotate and scale it, or add holes and shapes to it.</p>
       {:else if f.kind.type === "shape"}
-        <p class="muted small">Edited directly. Double-click it in the viewport to change its faces, edges and corners; SCALE (S) changes its size.</p>
+        <p class="muted small">Edited directly. Double-click it in the viewport to change its faces, edges and corners; Scale (S) changes its size.</p>
       {:else if f.kind.type === "extrude"}
         {@const k = f.kind}
         <MmField
@@ -156,12 +169,12 @@
         {#each spec.fields.filter((x) => advanced || !("advanced" in x && x.advanced)) as field (field.label)}
           {@const v = fieldValue(k.part, field)}
           {#if field.type === "bool"}
-            <label class="check">
+            <label class="toggle">
+              <span>{field.label}</span>
               <input type="checkbox" checked={v as boolean} onchange={(e) => { setKind(f, field.label, { type: "template", part: withField(k.part, field, e.currentTarget.checked) }, field.label); end(); }} />
-              <span class="label">{field.label}</span>
             </label>
           {:else if field.type === "choice"}
-            <div class="tabstrip choice sm" role="radiogroup" aria-label={field.label}>
+            <div class="seg" role="radiogroup" aria-label={field.label}>
               {#each field.options as o (o)}
                 <button type="button" role="radio" aria-checked={v === o} onclick={() => { setKind(f, field.label, { type: "template", part: withField(k.part, field, o) }, field.label); end(); }}>{o}</button>
               {/each}
@@ -193,24 +206,24 @@
         ></textarea>
         <MmField label="Letter height" value={k.size} min={0.5} onInput={(v) => setKind(f, "Letter height", { ...k, size: v }, "size")} onEnd={end} />
         <MmField label="Height" value={k.height} min={0.1} onInput={(v) => setKind(f, "Height", { ...k, height: v }, "h")} onEnd={end} />
-        <div class="tabstrip choice sm" role="radiogroup" aria-label="Font">
-          {#each [["sans", "SANS"], ["mono", "MONO"]] as const as [id, label] (id)}
+        <div class="seg" role="radiogroup" aria-label="Font">
+          {#each [["sans", "Sans"], ["mono", "Mono"]] as const as [id, label] (id)}
             <button type="button" role="radio" aria-checked={k.font === id} onclick={() => k.font !== id && (setKind(f, "Font", { ...k, font: id }, "font"), end())}>{label}</button>
           {/each}
         </div>
-        <div class="tabstrip choice sm" role="radiogroup" aria-label="Alignment">
-          {#each [["left", "LEFT"], ["center", "CENTER"], ["right", "RIGHT"]] as const as [id, label] (id)}
+        <div class="seg" role="radiogroup" aria-label="Alignment">
+          {#each [["left", "Left"], ["center", "Center"], ["right", "Right"]] as const as [id, label] (id)}
             <button type="button" role="radio" aria-checked={k.align === id} onclick={() => k.align !== id && (setKind(f, "Align", { ...k, align: id }, "align"), end())}>{label}</button>
           {/each}
         </div>
-        <p class="muted small">Letters 5 mm or taller print cleanly on a 0.4 mm nozzle. Set Combine to HOLE to engrave.</p>
+        <p class="muted small">Letters 5 mm or taller print cleanly on a 0.4 mm nozzle. Switch it to Hole to engrave.</p>
       {:else if f.kind.type === "hole"}
         {@const k = f.kind}
         {@const screw = screwOf(k, settings.value.fit)}
-        <label class="field">
-          <span class="label">Screw</span>
+        <label class="pair">
+          <span>Screw</span>
           <select
-            class="input tiny"
+            class="input"
             value={screw?.name ?? ""}
             onchange={(e) => {
               const s = SCREWS.find((x) => x.name === e.currentTarget.value);
@@ -230,15 +243,15 @@
           </select>
         </label>
         <MmField label="Diameter" value={k.diameter} min={0.1} onInput={(v) => setKind(f, "Diameter", { ...k, diameter: v }, "d")} onEnd={end} />
-        <label class="check">
+        <label class="toggle">
+          <span>Through everything</span>
           <input type="checkbox" checked={k.through} onchange={(e) => { setKind(f, "Through", { ...k, through: e.currentTarget.checked }, "thru"); end(); }} />
-          <span class="label">Through everything</span>
         </label>
         {#if !k.through}
           <MmField label="Depth" value={k.depth} min={0.1} onInput={(v) => setKind(f, "Depth", { ...k, depth: v }, "depth")} onEnd={end} />
         {/if}
         <h3 class="label">Head</h3>
-        <div class="tabstrip choice sm" role="radiogroup" aria-label="Hole head">
+        <div class="seg" role="radiogroup" aria-label="Hole head">
           {#each HEADS as h (h.id)}
             <button type="button" role="radio" title={h.hint} aria-checked={k.head.type === h.id} onclick={() => k.head.type !== h.id && setHead(f, k, h.id)}>{h.label}</button>
           {/each}
@@ -261,45 +274,53 @@
 
     <div class="group">
       <h3 class="label">Position</h3>
-      {#each ["X", "Y", "Z"] as name, i (name)}
-        <MmField label={name} value={f.transform.position[i]} onInput={(v) => setVec(f, "position", i, v)} onEnd={end} />
-      {/each}
+      <div class="xyz">
+        {#each ["X", "Y", "Z"] as name, i (name)}
+          <MmField layout="axis" unit="" label={name} value={f.transform.position[i]} onInput={(v) => setVec(f, "position", i, v)} onEnd={end} />
+        {/each}
+      </div>
     </div>
 
     {#if advanced}
       <div class="group">
         <h3 class="label">Rotation</h3>
-        {#each ["About X", "About Y", "About Z"] as name, i (name)}
-          <MmField label={name} unit="°" step={5} min={-360} max={360} value={f.transform.rotation[i]} onInput={(v) => setVec(f, "rotation", i, v)} onEnd={end} />
+        <div class="xyz">
+        {#each ["X", "Y", "Z"] as name, i (name)}
+          <MmField layout="axis" label={name} unit="°" step={5} min={-360} max={360} value={f.transform.rotation[i]} onInput={(v) => setVec(f, "rotation", i, v)} onEnd={end} />
         {/each}
+        </div>
       </div>
     {/if}
 
     <div class="group">
       <h3 class="label">Arrange</h3>
       <div class="buttons">
-        <button type="button" class="btn ghost tiny" title="Lower it until it touches the plate" onclick={() => void docStore.arrange(f.id, "drop")}>ON PLATE</button>
-        <button type="button" class="btn ghost tiny" title="Center on the plate in X and Y" onclick={() => void docStore.arrange(f.id, "center")}>CENTER</button>
+        <button type="button" class="btn small" title="Lower it until it touches the plate" onclick={() => void docStore.arrange(f.id, "drop")}>Set on plate</button>
+        <button type="button" class="btn small" title="Center on the plate in X and Y" onclick={() => void docStore.arrange(f.id, "center")}>Center</button>
       </div>
       <div class="buttons">
         {#each ["X", "Y", "Z"] as a, i (a)}
-          <button type="button" class="btn ghost tiny" class:on={f.transform.mirror?.[i]} aria-pressed={!!f.transform.mirror?.[i]} onclick={() => void docStore.mirror(f.id, i as 0 | 1 | 2)}>MIRROR {a}</button>
+          <button type="button" class="btn small" aria-pressed={!!f.transform.mirror?.[i]} onclick={() => void docStore.mirror(f.id, i as 0 | 1 | 2)}>Flip {a}</button>
         {/each}
       </div>
     </div>
 
     <div class="group">
-      <h3 class="label">Pattern</h3>
-      <div class="tabstrip choice sm" role="radiogroup" aria-label="Pattern">
-        <button type="button" role="radio" aria-checked={!f.pattern} onclick={() => f.pattern && setPattern(f, null)}>NONE</button>
-        <button type="button" role="radio" aria-checked={f.pattern?.type === "linear"} onclick={() => f.pattern?.type !== "linear" && setPattern(f, defaultPattern(f, "linear"))}>LINEAR</button>
-        <button type="button" role="radio" aria-checked={f.pattern?.type === "circular"} onclick={() => f.pattern?.type !== "circular" && setPattern(f, defaultPattern(f, "circular"))}>CIRCULAR</button>
+      <h3 class="label">Repeat</h3>
+      <div class="seg" role="radiogroup" aria-label="Repeat">
+        <button type="button" role="radio" aria-checked={!f.pattern} onclick={() => f.pattern && setPattern(f, null)}>None</button>
+        <button type="button" role="radio" aria-checked={f.pattern?.type === "linear"} onclick={() => f.pattern?.type !== "linear" && setPattern(f, defaultPattern(f, "linear"))}>In a row</button>
+        <button type="button" role="radio" aria-checked={f.pattern?.type === "circular"} onclick={() => f.pattern?.type !== "circular" && setPattern(f, defaultPattern(f, "circular"))}>In a circle</button>
       </div>
       {#if f.pattern?.type === "linear"}
         {@const p = f.pattern}
         <MmField label="Copies" unit="" digits={0} value={p.count} min={1} max={200} onInput={(v) => setPattern(f, { ...p, count: Math.round(v) }, "n")} onEnd={end} />
-        {#each ["Step X", "Step Y", "Step Z"] as name, i (name)}
+        <span class="muted">Distance between copies</span>
+        <div class="xyz">
+        {#each ["X", "Y", "Z"] as name, i (name)}
           <MmField
+            layout="axis"
+            unit=""
             label={name}
             value={p.spacing[i]}
             onInput={(v) => {
@@ -310,6 +331,7 @@
             onEnd={end}
           />
         {/each}
+        </div>
       {:else if f.pattern?.type === "circular"}
         {@const p = f.pattern}
         <MmField label="Copies" unit="" digits={0} value={p.count} min={1} max={200} onInput={(v) => setPattern(f, { ...p, count: Math.round(v) }, "n")} onEnd={end} />
@@ -318,49 +340,82 @@
         <MmField label="Angle" unit="°" step={15} min={-360} max={360} value={p.angle} onInput={(v) => setPattern(f, { ...p, angle: v }, "a")} onEnd={end} />
       {/if}
     </div>
-
-    <div class="group">
-      <h3 class="label">Combine</h3>
-      <div class="tabstrip choice sm" role="radiogroup" aria-label="Combine">
-        {#each advanced ? OPS : SIMPLE_OPS as o (o.id)}
-          <button type="button" role="radio" aria-checked={f.op === o.id} onclick={() => void docStore.apply(`Make ${f.name} ${o.label.toLowerCase()}`, [{ type: "setOp", id: f.id, op: o.id }])}>{o.label}</button>
-        {/each}
-      </div>
-      {#if f.op === "cut"}<p class="muted small">Cuts through everything before it in the list.</p>{/if}
-      {#if f.op === "intersect"}<p class="muted small">Keeps only where it overlaps the body before it.</p>{/if}
-      {#if f.op === "new"}<p class="muted small">A separate body; features after it join it.</p>{/if}
-    </div>
-  {/if}
-</Panel>
+  </div>
+</section>
+{/if}
 
 <style>
-  textarea.text {
-    width: 100%;
-    resize: vertical;
-    font-family: var(--font-mono);
-    margin-bottom: var(--sp-2);
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 10px;
+  }
+  .pic {
+    flex: none;
+    width: 34px;
+    height: 32px;
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--fs-lg);
+    font-weight: 800;
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding: 2px 16px 18px;
+    overflow-y: auto;
   }
   .group {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-3);
-    margin-bottom: var(--sp-7);
+    flex: none;
+    gap: 7px;
+  }
+  h3 {
+    margin: 0;
+  }
+  p {
+    margin: 2px 0 0;
+  }
+  textarea.text {
+    width: 100%;
+    resize: vertical;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(116px * var(--ui-scale));
+    align-items: center;
+    color: var(--ink-2);
+    font-weight: 600;
+  }
+  .toggle > span {
+    color: var(--ink-2);
+  }
+  .xyz {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
   .buttons {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-3);
+    gap: 6px;
   }
-  .buttons .on {
-    color: var(--magenta);
-    box-shadow: inset 0 0 0 1px var(--magenta);
+  .buttons .btn {
+    flex: 1;
+    padding: 0 4px;
   }
-  h3 {
-    margin: 0 0 var(--sp-1);
-    font-size: var(--fs-xs);
-  }
-  p {
-    margin: 0 0 var(--sp-4);
-    line-height: 1.5;
+  /* Four choices need all the width there is. */
+  .seg > button {
+    padding: 0 6px;
   }
 </style>
